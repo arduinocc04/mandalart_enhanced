@@ -15,15 +15,17 @@ function init() {
     controls = new OrbitControls(camera, renderer.domElement);
     document.body.appendChild(renderer.domElement);
 
-    camera.position.set( 0, 0, 100 );
+    camera.position.set(0, 0, 10);
     camera.lookAt( 0, 0, 0 );
 
     const shape = getRegularNGonMesh(0, 0, 500, 3, 0);
 
-    const geometry = new THREE.ShapeGeometry(shape);
+    const geometry = new THREE.Geomet
+    const spineMat = new THREE.MeshPhongMaterial( { color: 0xa5800e } );
     const texture = genTextTexture("Asdf");
-    const material = new THREE.MeshBasicMaterial({map:texture});
-    mesh = new THREE.Mesh( geometry, material );
+    const cvMaterial = new THREE.MeshBasicMaterial({map:texture});
+    const cvMaterials = [ spineMat, spineMat, spineMat, spineMat, cvMaterial, cvMaterial ]; 
+    mesh = new THREE.Mesh(geometry, cvMaterials);
     scene.add( mesh );
 
     controls.update();
@@ -68,9 +70,17 @@ function onWindowResize() {
 function genTextTexture(text) {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext("2d");
+    canvas.width = 3*512;
+    canvas.height = 512;
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = 'middle';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 6vh Arial';
     ctx.fillStyle = "red";
-    ctx.font = "15px serif";
-    ctx.fillText(text, 0, 15);
+    ctx.fillText(text, canvas.width/2, canvas.height/2);
 
     return new THREE.CanvasTexture(canvas);
 }
