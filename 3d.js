@@ -3,8 +3,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 const STORAGE_KEY = 'mandalart-cube-project';
+const figures = [
+	{ id: 'tetrahedron', name: 'Tetrahedron', faces: 4, columns: 2, Geometry: THREE.TetrahedronGeometry },
+	{ id: 'cube', name: 'Cube', faces: 6, columns: 3, Geometry: THREE.BoxGeometry },
+	{ id: 'octahedron', name: 'Octahedron', faces: 8, columns: 2, Geometry: THREE.OctahedronGeometry },
+	{ id: 'dodecahedron', name: 'Dodecahedron', faces: 12, columns: 3, Geometry: THREE.DodecahedronGeometry },
+	{ id: 'icosahedron', name: 'Icosahedron', faces: 20, columns: 3, Geometry: THREE.IcosahedronGeometry }
+];
 const defaultProject = {
 	main: 'Build a better life',
+	figureId: 'cube',
 	paletteId: 'earth',
 	goals: [
 		{ title: 'Health', actions: ['Exercise', 'Nutrition', 'Sleep', 'Checkups', 'Hydration', 'Posture', 'Recovery', 'Mindfulness'] },
@@ -25,7 +33,7 @@ const palettes = [
 
 let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
-let cubeRoot;
+let figureRoot;
 let editing = null;
 const tileObjects = [];
 let hoveredTile = null;
@@ -36,16 +44,8 @@ const editor = document.querySelector('#editor');
 const editorInput = document.querySelector('#editor-input');
 const palettePicker = document.querySelector('#palette-picker');
 const paletteSwatches = document.querySelector('#palette-swatches');
-const collapsedGoals = new Set([0, 1, 2, 3, 4, 5]);
-
-const faceDirections = [
-	new THREE.Vector3(1, 0, 0),
-	new THREE.Vector3(-1, 0, 0),
-	new THREE.Vector3(0, 1, 0),
-	new THREE.Vector3(0, -1, 0),
-	new THREE.Vector3(0, 0, 1),
-	new THREE.Vector3(0, 0, -1)
-];
+const figurePicker = document.querySelector('#figure-picker');
+const collapsedGoals = new Set(project.goals.map((_, index) => index));
 
 init();
 renderAll();
@@ -66,25 +66,26 @@ function init() {
 	controls = new OrbitControls(camera, renderer.domElement);
 	controls.enableDamping = true;
 	controls.dampingFactor = 0.055;
-	controls.minDistance = 14;
-	controls.maxDistance = 40;
+	controls.minDistance = 10;
+	controls.maxDistance = 50;
 	controls.target.set(0, 0, 0);
 
 	raycaster = new THREE.Raycaster();
 	pointer = new THREE.Vector2();
 
 	renderer.domElement.addEventListener('pointermove', onPointerMove);
-	renderer.domElement.addEventListener('click', onCubeClick);
+	renderer.domElement.addEventListener('click', onFigureClick);
 	window.addEventListener('resize', onWindowResize);
 
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);
+	figurePicker.addEventListener('change', () => changeFigure(figurePicker.value));
 	palettePicker.addEventListener('change', () => {
 		project.paletteId = palettePicker.value;
 		renderPaletteSwatches();
-		renderCube();
+		renderFigure();
 		saveProject();
 	});
 	paletteSwatches.addEventListener('input', (event) => {
@@ -97,12 +98,12 @@ function init() {
 			actions: colorToHex(palette.actions)
 		};
 		const colorIndex = Number(input.dataset.colorIndex);
-		if (colorIndex === 6) colors.actions = input.value;
+		if (colorIndex === project.goals.length) colors.actions = input.value;
 		else colors.goals[colorIndex] = input.value;
 
 		project.paletteColors ??= {};
 		project.paletteColors[project.paletteId] = colors;
-		renderCube();
+		renderFigure();
 		saveProject();
 	});
 	editorInput.addEventListener('keydown', (event) => {
@@ -119,7 +120,14 @@ function loadProject() {
 		const saved = localStorage.getItem(STORAGE_KEY);
 		if (saved) {
 			const value = JSON.parse(saved);
-			if (value.main && Array.isArray(value.goals) && value.goals.length === 6) return value;
+			if (value.main && Array.isArray(value.goals)) {
+				const figureId = figures.some((figure) => figure.id === value.figureId) ? value.figureId : 'cube';
+				value.figureId = figureId;
+				value.figureGoals ??= {};
+				value.figureGoals[figureId] ??= value.goals;
+				value.goals = normalizeGoals(value.figureGoals[figureId], figureId);
+				return value;
+			}
 		}
 	} catch (error) {
 		console.warn('Could not load the saved project.', error);
@@ -128,26 +136,66 @@ function loadProject() {
 }
 
 function saveProject() {
+	project.figureGoals ??= {};
+	project.figureGoals[project.figureId] = project.goals;
 	localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
 }
 
+function normalizeGoals(goals, figureId) {
+	const figure = figures.find((option) => option.id === figureId) ?? figures[1];
+	return Array.from({ length: figure.faces }, (_, index) => {
+		const existing = goals?.[index];
+		return {
+			title: existing?.title ?? `${figure.name} goal ${index + 1}`,
+			actions: Array.from({ length: figure.columns ** 2 - 1 }, (_, actionIndex) =>
+				existing?.actions?.[actionIndex] ?? `Action ${actionIndex + 1}`)
+		};
+	});
+}
+
+function changeFigure(figureId) {
+	project.figureGoals ??= {};
+	project.figureGoals[project.figureId] = project.goals;
+	project.figureId = figureId;
+	project.goals = normalizeGoals(project.figureGoals[figureId], figureId);
+	project.figureGoals[figureId] = project.goals;
+	collapsedGoals.clear();
+	project.goals.forEach((_, index) => collapsedGoals.add(index));
+	renderAll();
+}
+
 function renderAll() {
+	renderFigurePicker();
 	renderPalettePicker();
 	renderHierarchy();
-	renderCube();
+	renderFigure();
 	breadcrumb.textContent = `Main goal: ${project.main}`;
 	saveProject();
+}
+
+function renderFigurePicker() {
+	figurePicker.replaceChildren(...figures.map((figure) => {
+		const option = document.createElement('option');
+		option.value = figure.id;
+		option.textContent = figure.name;
+		return option;
+	}));
+	figurePicker.value = project.figureId;
 }
 
 function getPalette() {
 	const palette = palettes.find((option) => option.id === project.paletteId) ?? palettes[0];
 	const customColors = project.paletteColors?.[palette.id];
-	if (!customColors) return palette;
 	return {
 		...palette,
-		goals: palette.goals.map((color, index) => parseHexColor(customColors.goals?.[index]) ?? color),
-		actions: parseHexColor(customColors.actions) ?? palette.actions
+		goals: Array.from({ length: Math.max(palette.goals.length, figureInfo().faces) }, (_, index) =>
+			parseHexColor(customColors?.goals?.[index]) ?? palette.goals[index % palette.goals.length]),
+		actions: parseHexColor(customColors?.actions) ?? palette.actions
 	};
+}
+
+function figureInfo() {
+	return figures.find((figure) => figure.id === project.figureId) ?? figures[1];
 }
 
 function parseHexColor(value) {
@@ -175,10 +223,11 @@ function renderPalettePicker() {
 
 function renderPaletteSwatches() {
 	const palette = getPalette();
-	paletteSwatches.replaceChildren(...[...palette.goals, palette.actions].map((color, index) => {
+	const goalColors = project.goals.map((_, index) => palette.goals[index] ?? palette.goals[index % palette.goals.length]);
+	paletteSwatches.replaceChildren(...[...goalColors, palette.actions].map((color, index) => {
 		const control = document.createElement('label');
 		control.className = 'palette-color-control';
-		const name = index < 6 ? `Goal ${index + 1}` : 'Actions';
+		const name = index < project.goals.length ? `Face ${index + 1}` : 'Actions';
 		const input = document.createElement('input');
 		input.type = 'color';
 		input.value = colorToHex(color);
@@ -189,6 +238,8 @@ function renderPaletteSwatches() {
 		control.append(input, label);
 		return control;
 	}));
+	document.querySelector('#palette-caption').textContent =
+		`${project.goals.length} face colors · 1 shared action color`;
 }
 
 function renderHierarchy() {
@@ -255,79 +306,175 @@ function updateText(kind, goalIndex, actionIndex, text) {
 	if (kind === 'main') project.main = text;
 	if (kind === 'goal') project.goals[goalIndex].title = text;
 	if (kind === 'action') project.goals[goalIndex].actions[actionIndex] = text;
-	renderCube();
+	renderFigure();
 	breadcrumb.textContent = `Main goal: ${project.main}`;
 	saveProject();
 }
 
-function renderCube() {
-	if (cubeRoot) {
-		scene.remove(cubeRoot);
-		disposeObject(cubeRoot);
+function renderFigure() {
+	if (figureRoot) {
+		scene.remove(figureRoot);
+		disposeObject(figureRoot);
 	}
 	tileObjects.length = 0;
 	hoveredTile = null;
-	cubeRoot = new THREE.Group();
-	scene.add(cubeRoot);
-
-	faceDirections.forEach((normal, faceIndex) => createFace(normal, faceIndex));
+	figureRoot = new THREE.Group();
+	scene.add(figureRoot);
+	const { Geometry, id } = figureInfo();
+	const geometry = id === 'cube'
+		? new Geometry(10.1, 10.1, 10.1)
+		: new Geometry(7.5, 0);
+	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
+	figureRoot.add(solid);
+	const faces = collectFaces(geometry);
+	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
 }
 
-function createFace(normal, faceIndex) {
-	const face = new THREE.Group();
-	face.position.copy(normal).multiplyScalar(5.02);
-	face.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-	cubeRoot.add(face);
-
-	const goal = project.goals[faceIndex];
-	const tileSize = 10.14 / 3;
-	const positions = [
-		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
-		[-tileSize, 0], [0, 0], [tileSize, 0],
-		[-tileSize, -tileSize], [0, -tileSize], [tileSize, -tileSize]
-	];
-	const palette = getPalette();
-	const gridPoints = [];
-	for (let index = 0; index <= 3; index++) {
-		const edge = -tileSize * 1.5 + tileSize * index;
-		gridPoints.push(
-			new THREE.Vector3(-tileSize * 1.5, edge, 0.036),
-			new THREE.Vector3(tileSize * 1.5, edge, 0.036),
-			new THREE.Vector3(edge, -tileSize * 1.5, 0.036),
-			new THREE.Vector3(edge, tileSize * 1.5, 0.036)
-		);
+function collectFaces(geometry) {
+	const positions = geometry.attributes.position;
+	const indices = geometry.index;
+	const faceGroups = [];
+	const tolerance = 1e-4;
+	const triangleIndices = indices ? indices.count : positions.count;
+	for (let index = 0; index < triangleIndices; index += 3) {
+		const vertices = [0, 1, 2].map((offset) => {
+			const vertexIndex = indices ? indices.getX(index + offset) : index + offset;
+			return new THREE.Vector3().fromBufferAttribute(positions, vertexIndex);
+		});
+		const normal = new THREE.Vector3()
+			.subVectors(vertices[1], vertices[0])
+			.cross(new THREE.Vector3().subVectors(vertices[2], vertices[0]))
+			.normalize();
+		const distance = normal.dot(vertices[0]);
+		let group = faceGroups.find((candidate) =>
+			candidate.normal.distanceTo(normal) < tolerance && Math.abs(candidate.distance - distance) < tolerance);
+		if (!group) {
+			group = { normal, distance, vertices: [] };
+			faceGroups.push(group);
+		}
+		group.vertices.push(...vertices);
 	}
-	const gridGeometry = new THREE.BufferGeometry().setFromPoints(gridPoints);
-	face.add(new THREE.LineSegments(
-		gridGeometry,
-		new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.38 })
-	));
 
-	positions.forEach(([x, y], gridIndex) => {
-		const isCenter = gridIndex === 4;
-		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
-		const text = isCenter ? goal.title : goal.actions[actionIndex];
-		const tile = new THREE.Group();
-		const geometry = new THREE.PlaneGeometry(tileSize, tileSize);
+	return faceGroups.map(({ normal, vertices }) => {
+		const uniqueVertices = [];
+		vertices.forEach((vertex) => {
+			if (!uniqueVertices.some((existing) => existing.distanceToSquared(vertex) < tolerance ** 2)) {
+				uniqueVertices.push(vertex);
+			}
+		});
+		const center = uniqueVertices.reduce((sum, vertex) => sum.add(vertex), new THREE.Vector3())
+			.multiplyScalar(1 / uniqueVertices.length);
+		const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+		const inverseRotation = rotation.clone().invert();
+		const polygon = uniqueVertices.map((vertex) => vertex.clone().sub(center).applyQuaternion(inverseRotation));
+		polygon.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+		return { center, normal, rotation, polygon };
+	});
+}
+
+function createFace(faceData, faceIndex) {
+	const face = new THREE.Group();
+	face.position.copy(faceData.center).addScaledVector(faceData.normal, 0.045);
+	face.quaternion.copy(faceData.rotation);
+	figureRoot.add(face);
+	const polygon = faceData.polygon;
+	const { columns } = figureInfo();
+	const bounds = polygon.reduce((result, point) => ({
+		minX: Math.min(result.minX, point.x),
+		maxX: Math.max(result.maxX, point.x),
+		minY: Math.min(result.minY, point.y),
+		maxY: Math.max(result.maxY, point.y)
+	}), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+	const faceSize = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+	const cellWidth = faceSize / columns;
+	const cellHeight = cellWidth;
+	const palette = getPalette();
+	const goal = project.goals[faceIndex];
+	const cells = [];
+	for (let row = 0; row < columns; row++) {
+		for (let column = 0; column < columns; column++) {
+			const x0 = (column / columns) * 2 - 1;
+			const x1 = ((column + 1) / columns) * 2 - 1;
+			const y0 = (row / columns) * 2 - 1;
+			const y1 = ((row + 1) / columns) * 2 - 1;
+			cells.push({
+				polygon: [
+					mapGridPoint(x0, y0, polygon),
+					mapGridPoint(x1, y0, polygon),
+					mapGridPoint(x1, y1, polygon),
+					mapGridPoint(x0, y1, polygon)
+				]
+			});
+		}
+	}
+	const centerIndex = cells.reduce((bestIndex, cell, index) => {
+		const center = polygonCenter(cell.polygon);
+		const bestCenter = polygonCenter(cells[bestIndex].polygon);
+		return center.lengthSq() < bestCenter.lengthSq() ? index : bestIndex;
+	}, 0);
+	cells.forEach((cell, cellIndex) => {
+		const isCenter = cellIndex === centerIndex;
+		const actionIndex = cellIndex < centerIndex ? cellIndex : cellIndex - 1;
+		const text = isCenter ? goal.title : goal.actions[actionIndex] ?? '';
 		const color = isCenter ? palette.goals[faceIndex] : palette.actions;
-		const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
+		const shape = new THREE.BufferGeometry();
+		const vertices = [];
+		const center = polygonCenter(cell.polygon);
+		for (let index = 0; index < cell.polygon.length; index++) {
+			const current = cell.polygon[index];
+			const next = cell.polygon[(index + 1) % cell.polygon.length];
+			vertices.push(center.x, center.y, 0.035, current.x, current.y, 0.035, next.x, next.y, 0.035);
+		}
+		shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+		shape.computeVertexNormals();
+		const mesh = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
 		mesh.userData.baseColor = color;
 		mesh.userData.hoverColor = new THREE.Color(color).multiplyScalar(isCenter ? 0.78 : 0.88).getHex();
 		mesh.userData.editable = isCenter
 			? { kind: 'goal', goalIndex: faceIndex, actionIndex: null }
 			: { kind: 'action', goalIndex: faceIndex, actionIndex };
-		mesh.userData.tileGroup = tile;
-		tile.add(mesh);
+		face.add(mesh);
 		tileObjects.push(mesh);
 
-		const label = makeTextSprite(text, 300, 56, isCenter ? '#fffaf1' : '#4a4b41');
-		label.position.z = 0.045;
-		const labelWidth = 2.75;
+		const borderPoints = cell.polygon.map((point) => new THREE.Vector3(point.x, point.y, 0.052));
+		borderPoints.push(borderPoints[0]);
+		face.add(new THREE.Line(
+			new THREE.BufferGeometry().setFromPoints(borderPoints),
+			new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.62 })
+		));
+		const labelScale = columns === 3 ? 0.72 : 0.5;
+		const labelFontSize = columns === 3 ? 50 : 42;
+		const label = makeTextSprite(text, 300, labelFontSize, isCenter ? '#fffaf1' : '#4a4b41');
+		const labelCenter = polygonCenter(cell.polygon);
+		label.position.set(labelCenter.x, labelCenter.y, 0.07);
+		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
-		tile.add(label);
-		tile.position.set(x, y, 0.035);
-		face.add(tile);
+		face.add(label);
 	});
+}
+
+function polygonCenter(polygon) {
+	return polygon.reduce((center, point) => center.add(point), new THREE.Vector2())
+		.multiplyScalar(1 / polygon.length);
+}
+
+function mapGridPoint(x, y, polygon) {
+	const radius = Math.max(Math.abs(x), Math.abs(y));
+	if (radius === 0) return new THREE.Vector2();
+	const direction = new THREE.Vector2(x, y).normalize();
+	let boundaryDistance = Infinity;
+	for (let index = 0; index < polygon.length; index++) {
+		const start = polygon[index];
+		const edge = polygon[(index + 1) % polygon.length].clone().sub(start);
+		const denominator = direction.x * edge.y - direction.y * edge.x;
+		if (Math.abs(denominator) < 1e-8) continue;
+		const distance = (start.x * edge.y - start.y * edge.x) / denominator;
+		const edgePosition = (start.x * direction.y - start.y * direction.x) / denominator;
+		if (distance > 0 && edgePosition >= 0 && edgePosition <= 1) {
+			boundaryDistance = Math.min(boundaryDistance, distance);
+		}
+	}
+	return direction.multiplyScalar(boundaryDistance * radius);
 }
 
 function makeTextSprite(text, width, fontSize, textColor) {
@@ -439,7 +586,7 @@ function onPointerMove(event) {
 	hoveredTile = nextHoveredTile ?? null;
 }
 
-function onCubeClick(event) {
+function onFigureClick(event) {
 	const rect = renderer.domElement.getBoundingClientRect();
 	pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
 	pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -478,7 +625,7 @@ function saveEditor() {
 function exportModel() {
 	const exporter = new GLTFExporter();
 	exporter.parse(
-		cubeRoot,
+		figureRoot,
 		(result) => {
 			if (!(result instanceof ArrayBuffer)) {
 				window.alert('The 3D model export did not produce a binary GLB file.');
@@ -488,7 +635,7 @@ function exportModel() {
 			const url = URL.createObjectURL(blob);
 			const link = document.createElement('a');
 			link.href = url;
-			link.download = 'mandalart-cube.glb';
+			link.download = `mandalart-${figureInfo().id}.glb`;
 			link.click();
 			URL.revokeObjectURL(url);
 		},
@@ -503,7 +650,7 @@ function exportModel() {
 function exportImage() {
 	renderer.render(scene, camera);
 	const link = document.createElement('a');
-	link.download = 'mandalart-cube.png';
+	link.download = `mandalart-${figureInfo().id}.png`;
 	link.href = renderer.domElement.toDataURL('image/png');
 	link.click();
 }
