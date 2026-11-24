@@ -168,23 +168,10 @@ function renderCube() {
 	cubeRoot = new THREE.Group();
 	scene.add(cubeRoot);
 
-	const core = new THREE.Mesh(
-		new THREE.BoxGeometry(10, 10, 10),
-		new THREE.MeshPhysicalMaterial({
-			color: 0xd8c9aa, transparent: true, opacity: 0.12,
-			roughness: 0.38, metalness: 0.02, side: THREE.DoubleSide, depthWrite: false
-		})
-	);
-	cubeRoot.add(core);
-	cubeRoot.add(new THREE.LineSegments(
-		new THREE.EdgesGeometry(core.geometry),
-		new THREE.LineBasicMaterial({ color: 0x786f60, transparent: true, opacity: 0.42 })
-	));
-
 	faceDirections.forEach((normal, faceIndex) => createFace(normal, faceIndex));
 
 	const title = makeTextSprite(project.main, 480, 58, '#34362f');
-	title.position.set(0, 0, 0);
+	title.position.set(0, 6.15, 0);
 	title.scale.set(7.2, 2.2, 1);
 	title.userData.editable = { kind: 'main', goalIndex: null, actionIndex: null };
 	tileObjects.push(title);
@@ -198,10 +185,11 @@ function createFace(normal, faceIndex) {
 	cubeRoot.add(face);
 
 	const goal = project.goals[faceIndex];
+	const tileSize = 10 / 3;
 	const positions = [
-		[-3.1, 3.1], [0, 3.1], [3.1, 3.1],
-		[-3.1, 0], [0, 0], [3.1, 0],
-		[-3.1, -3.1], [0, -3.1], [3.1, -3.1]
+		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
+		[-tileSize, 0], [0, 0], [tileSize, 0],
+		[-tileSize, -tileSize], [0, -tileSize], [tileSize, -tileSize]
 	];
 	const palette = [0x78856a, 0xb46e4f, 0xc49b54, 0x64807c, 0x987889, 0x70849a];
 
@@ -210,12 +198,12 @@ function createFace(normal, faceIndex) {
 		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
 		const text = isCenter ? goal.title : goal.actions[actionIndex];
 		const tile = new THREE.Group();
-		const geometry = new THREE.BoxGeometry(2.72, 2.72, isCenter ? 0.18 : 0.11);
+		const geometry = new THREE.BoxGeometry(tileSize, tileSize, 0.12);
 		const color = isCenter ? palette[faceIndex] : 0xfaf7ef;
 		const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
 			color, roughness: isCenter ? 0.48 : 0.68, metalness: 0.01,
 			emissive: new THREE.Color(isCenter ? color : 0xe9e1d2).multiplyScalar(isCenter ? 0.055 : 0.025),
-			transparent: true, opacity: isCenter ? 0.98 : 0.96
+			transparent: false
 		}));
 		mesh.userData.editable = isCenter
 			? { kind: 'goal', goalIndex: faceIndex, actionIndex: null }
@@ -227,13 +215,12 @@ function createFace(normal, faceIndex) {
 		tile.add(new THREE.LineSegments(
 			new THREE.EdgesGeometry(geometry),
 			new THREE.LineBasicMaterial({
-				color: isCenter ? 0xfff8e9 : 0xc8beac,
-				transparent: true, opacity: isCenter ? 0.7 : 0.78
+				color: isCenter ? 0xfff8e9 : 0xc8beac
 			})
 		));
 
 		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 54 : 46, isCenter ? '#fffaf1' : '#4a4b41');
-		label.position.z = isCenter ? 0.12 : 0.09;
+		label.position.z = 0.1;
 		label.scale.set(isCenter ? 2.15 : 1.9, isCenter ? 0.72 : 0.64, 1);
 		tile.add(label);
 		tile.position.set(x, y, 0.035);
@@ -247,7 +234,7 @@ function makeTextSprite(text, width, fontSize, textColor) {
 	canvas.height = 150;
 	const context = canvas.getContext('2d');
 	context.clearRect(0, 0, canvas.width, canvas.height);
-	context.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+	context.font = `700 ${fontSize}px ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif`;
 	context.textAlign = 'center';
 	context.textBaseline = 'middle';
 	context.fillStyle = textColor;
