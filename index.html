@@ -1,11 +1,96 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-		<title>three.js webgl - arraycamera</title>
+		<title>Mandalart Cube</title>
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<style>
+			* { box-sizing: border-box; }
+			html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+			body {
+				font-family: Inter, system-ui, sans-serif;
+				background: radial-gradient(circle at 50% 45%, #263451 0, #101827 58%, #080c14 100%);
+				color: #fff;
+			}
+			#app { width: 100%; height: 100%; display: grid; grid-template-columns: 320px 1fr; }
+			#hierarchy {
+				position: relative; z-index: 20; height: 100%; overflow-y: auto;
+				background: rgba(8, 13, 24, .92); border-right: 1px solid rgba(255,255,255,.09);
+				padding: 18px 16px 90px;
+				backdrop-filter: blur(16px);
+			}
+			#hierarchy h1 { margin: 0 0 14px; font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
+			.toolbar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+			.toolbar button {
+				border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
+				background: rgba(38,52,81,.8); color: #fff; padding: 7px 10px; cursor: pointer;
+			}
+			.goal-row { display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 4px; margin: 5px 0; }
+			.goal-row .branch { color: #8290aa; text-align: center; }
+			.goal-row input, #main-input {
+				width: 100%; border: 1px solid transparent; border-radius: 7px;
+				background: transparent; color: #fff; padding: 7px 8px; font: inherit;
+			}
+			.goal-row input:hover, #main-input:hover { border-color: rgba(255,255,255,.12); }
+			.goal-row input:focus, #main-input:focus {
+				outline: none; border-color: #75a9ff; background: rgba(117,169,255,.08);
+			}
+			.main-row { margin-bottom: 12px; }
+			.main-row label { display: block; margin: 0 0 5px 7px; color: #97a5bc; font-size: 12px; }
+			.subgoal { margin-top: 8px; }
+			.subgoal-row input { font-weight: 700; color: #dce8ff; }
+			.action-row input { color: #b9c6d9; font-size: 13px; }
+			#stage { position: relative; min-width: 0; height: 100%; }
+			#stage canvas { display: block; }
+			#breadcrumb {
+				position: fixed; z-index: 10; bottom: 18px; left: calc(320px + (100% - 320px) / 2);
+				transform: translateX(-50%); border: 1px solid rgba(255,255,255,.12);
+				border-radius: 999px; background: rgba(12,18,31,.82);
+				padding: 9px 16px; color: #dbe5ff; backdrop-filter: blur(10px);
+			}
+			#hint { position: fixed; z-index: 10; right: 18px; bottom: 18px; font-size: 12px; color: rgba(255,255,255,.55); }
+			#editor {
+				position: fixed; z-index: 50; inset: 0; display: none; place-items: center;
+				background: rgba(3,7,14,.58); backdrop-filter: blur(8px);
+			}
+			#editor.open { display: grid; }
+			#editor-panel { width: min(420px, calc(100vw - 32px)); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #151d2c; padding: 18px; }
+			#editor-panel h2 { margin: 0 0 12px; font-size: 16px; }
+			#editor-input { width: 100%; border: 1px solid #4d668e; border-radius: 9px; background: #0d1421; color: #fff; padding: 12px; font: inherit; }
+			.editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+			.editor-actions button { border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+			#save-edit { background: #75a9ff; color: #08111f; }
+			#cancel-edit { background: #30394a; color: #fff; }
+			@media (max-width: 760px) {
+				#app { grid-template-columns: 260px 1fr; }
+				#breadcrumb { left: calc(260px + (100% - 260px) / 2); }
+			}
+		</style>
 	</head>
 	<body>
+		<div id="app">
+			<aside id="hierarchy">
+				<h1>Mandalart Cube</h1>
+				<div class="toolbar">
+					<button id="export-model" type="button">Export 3D Model</button>
+					<button id="export-image" type="button">Image</button>
+				</div>
+				<div id="hierarchy-content"></div>
+			</aside>
+			<main id="stage"></main>
+		</div>
+		<div id="breadcrumb">Main goal</div>
+		<div id="hint">Drag to rotate · Scroll to zoom · Click text to edit</div>
+		<div id="editor" role="dialog" aria-modal="true">
+			<div id="editor-panel">
+				<h2>Edit goal text</h2>
+				<input id="editor-input" type="text" maxlength="80">
+				<div class="editor-actions">
+					<button id="cancel-edit" type="button">Cancel</button>
+					<button id="save-edit" type="button">Save</button>
+				</div>
+			</div>
+		</div>
 		<script type="module" src="3d.js"></script>
 	</body>
 </html>
