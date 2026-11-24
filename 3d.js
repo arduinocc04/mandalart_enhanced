@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 const STORAGE_KEY = 'mandalart-cube-project';
 const defaultProject = {
@@ -70,9 +71,7 @@ function init() {
 	renderer.domElement.addEventListener('click', onCubeClick);
 	window.addEventListener('resize', onWindowResize);
 
-	document.querySelector('#export-json').addEventListener('click', exportJson);
-	document.querySelector('#import-json').addEventListener('click', () => document.querySelector('#import-file').click());
-	document.querySelector('#import-file').addEventListener('change', importJson);
+	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);
@@ -273,7 +272,12 @@ function makeTextSprite(text, width, fontSize) {
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-	return new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+	const label = new THREE.Mesh(
+		new THREE.PlaneGeometry(1, 1),
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide })
+	);
+	label.userData.isTextLabel = true;
+	return label;
 }
 
 function createStarField() {
@@ -340,34 +344,29 @@ function saveEditor() {
 	closeEditor();
 }
 
-function exportJson() {
-	const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = 'mandalart-cube.json';
-	link.click();
-	URL.revokeObjectURL(url);
-}
-
-function importJson(event) {
-	const file = event.target.files[0];
-	if (!file) return;
-	const reader = new FileReader();
-	reader.onload = () => {
-		try {
-			const value = JSON.parse(reader.result);
-			if (typeof value.main !== 'string' || !Array.isArray(value.goals) || value.goals.length !== 6) {
-				throw new Error('Invalid Mandalart project');
+function exportModel() {
+	const exporter = new GLTFExporter();
+	exporter.parse(
+		cubeRoot,
+		(result) => {
+			if (!(result instanceof ArrayBuffer)) {
+				window.alert('The 3D model export did not produce a binary GLB file.');
+				return;
 			}
-			project = value;
-			renderAll();
-		} catch (error) {
-			window.alert('Could not import this file. Choose a valid Mandalart JSON export.');
-		}
-		event.target.value = '';
-	};
-	reader.readAsText(file);
+			const blob = new Blob([result], { type: 'model/gltf-binary' });
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = 'mandalart-cube.glb';
+			link.click();
+			URL.revokeObjectURL(url);
+		},
+		(error) => {
+			console.error('Could not export the 3D model.', error);
+			window.alert('Could not export the 3D model. Please try again.');
+		},
+		{ binary: true }
+	);
 }
 
 function exportImage() {
