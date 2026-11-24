@@ -356,7 +356,7 @@ function makeTextSprite(text, width, fontSize, textColor) {
 		const maxWidth = width - 24;
 		const wrappedLines = [];
 		paragraphs.forEach((words, paragraphIndex) => {
-			if (paragraphIndex > 0) wrappedLines.push('');
+			if (paragraphIndex > 0 && words.length === 0) wrappedLines.push('');
 			let line = '';
 			const pushWord = (word) => {
 			const isCjk = /[\u1100-\u11ff\u3130-\u318f\u3400-\u9fff\ua960-\ua97f\uac00-\ud7ff]/i.test(word);
