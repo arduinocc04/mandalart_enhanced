@@ -390,28 +390,7 @@ function createFace(faceData, faceIndex) {
 	const cellHeight = cellWidth;
 	const palette = getPalette();
 	const goal = project.goals[faceIndex];
-	const cells = [];
-	for (let row = 0; row < columns; row++) {
-		for (let column = 0; column < columns; column++) {
-			const x0 = (column / columns) * 2 - 1;
-			const x1 = ((column + 1) / columns) * 2 - 1;
-			const y0 = (row / columns) * 2 - 1;
-			const y1 = ((row + 1) / columns) * 2 - 1;
-			cells.push({
-				polygon: [
-					mapGridPoint(x0, y0, polygon),
-					mapGridPoint(x1, y0, polygon),
-					mapGridPoint(x1, y1, polygon),
-					mapGridPoint(x0, y1, polygon)
-				]
-			});
-		}
-	}
-	const centerIndex = cells.reduce((bestIndex, cell, index) => {
-		const center = polygonCenter(cell.polygon);
-		const bestCenter = polygonCenter(cells[bestIndex].polygon);
-		return center.lengthSq() < bestCenter.lengthSq() ? index : bestIndex;
-	}, 0);
+	const { cells, centerIndex } = createFaceCells(polygon, columns);
 	cells.forEach((cell, cellIndex) => {
 		const isCenter = cellIndex === centerIndex;
 		const actionIndex = cellIndex < centerIndex ? cellIndex : cellIndex - 1;
@@ -419,10 +398,10 @@ function createFace(faceData, faceIndex) {
 		const color = isCenter ? palette.goals[faceIndex] : palette.actions;
 		const shape = new THREE.BufferGeometry();
 		const vertices = [];
-		const center = polygonCenter(cell.polygon);
-		for (let index = 0; index < cell.polygon.length; index++) {
-			const current = cell.polygon[index];
-			const next = cell.polygon[(index + 1) % cell.polygon.length];
+		const center = polygonCenter(cell);
+		for (let index = 0; index < cell.length; index++) {
+			const current = cell[index];
+			const next = cell[(index + 1) % cell.length];
 			vertices.push(center.x, center.y, 0.035, current.x, current.y, 0.035, next.x, next.y, 0.035);
 		}
 		shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
@@ -436,7 +415,7 @@ function createFace(faceData, faceIndex) {
 		face.add(mesh);
 		tileObjects.push(mesh);
 
-		const borderPoints = cell.polygon.map((point) => new THREE.Vector3(point.x, point.y, 0.052));
+		const borderPoints = cell.map((point) => new THREE.Vector3(point.x, point.y, 0.052));
 		borderPoints.push(borderPoints[0]);
 		face.add(new THREE.Line(
 			new THREE.BufferGeometry().setFromPoints(borderPoints),
@@ -445,7 +424,7 @@ function createFace(faceData, faceIndex) {
 		const labelScale = columns === 3 ? 0.72 : 0.5;
 		const labelFontSize = columns === 3 ? 50 : 42;
 		const label = makeTextSprite(text, 300, labelFontSize, isCenter ? '#fffaf1' : '#4a4b41');
-		const labelCenter = polygonCenter(cell.polygon);
+		const labelCenter = isCenter ? new THREE.Vector2() : polygonCenter(cell);
 		label.position.set(labelCenter.x, labelCenter.y, 0.07);
 		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
@@ -453,28 +432,83 @@ function createFace(faceData, faceIndex) {
 	});
 }
 
+function createFaceCells(polygon, columns) {
+	if (polygon.length === 3) {
+		const cells = subdivideTriangle(polygon, columns);
+		const centerIndex = cells.reduce((bestIndex, cell, index) =>
+			polygonCenter(cell).lengthSq() < polygonCenter(cells[bestIndex]).lengthSq() ? index : bestIndex, 0);
+		return { cells, centerIndex };
+	}
+
+	if (polygon.length === 4) {
+		const minX = Math.min(...polygon.map((point) => point.x));
+		const maxX = Math.max(...polygon.map((point) => point.x));
+		const minY = Math.min(...polygon.map((point) => point.y));
+		const maxY = Math.max(...polygon.map((point) => point.y));
+		const cells = [];
+		for (let row = 0; row < columns; row++) {
+			for (let column = 0; column < columns; column++) {
+				const left = minX + (maxX - minX) * column / columns;
+				const right = minX + (maxX - minX) * (column + 1) / columns;
+				const bottom = minY + (maxY - minY) * row / columns;
+				const top = minY + (maxY - minY) * (row + 1) / columns;
+				cells.push([
+					new THREE.Vector2(left, bottom),
+					new THREE.Vector2(right, bottom),
+					new THREE.Vector2(right, top),
+					new THREE.Vector2(left, top)
+				]);
+			}
+		}
+		return { cells, centerIndex: Math.floor(cells.length / 2) };
+	}
+
+	if (polygon.length === 5 && columns === 3) {
+		const centerCellScale = 1 / 3;
+		const centerCell = polygon.map((point) => point.clone().multiplyScalar(centerCellScale));
+		const cells = [centerCell];
+		polygon.forEach((outerA, index) => {
+			const outerB = polygon[(index + 1) % polygon.length];
+			const innerA = outerA.clone().multiplyScalar(centerCellScale);
+			const innerB = outerB.clone().multiplyScalar(centerCellScale);
+			if (index < 3) {
+				const outerMidpoint = outerA.clone().add(outerB).multiplyScalar(0.5);
+				const innerMidpoint = innerA.clone().add(innerB).multiplyScalar(0.5);
+				cells.push(
+					[outerA, outerMidpoint, innerMidpoint, innerA],
+					[outerMidpoint, outerB, innerB, innerMidpoint]
+				);
+			} else {
+				cells.push([outerA, outerB, innerB, innerA]);
+			}
+		});
+		return { cells, centerIndex: 0 };
+	}
+
+	throw new Error(`Unsupported face with ${polygon.length} sides and ${columns} columns.`);
+}
+
+function subdivideTriangle(vertices, divisions) {
+	const [a, b, c] = vertices;
+	const pointAt = (i, j) => a.clone()
+		.multiplyScalar((divisions - i - j) / divisions)
+		.addScaledVector(b, i / divisions)
+		.addScaledVector(c, j / divisions);
+	const cells = [];
+	for (let i = 0; i < divisions; i++) {
+		for (let j = 0; i + j < divisions; j++) {
+			cells.push([pointAt(i, j), pointAt(i + 1, j), pointAt(i, j + 1)]);
+			if (i + j < divisions - 1) {
+				cells.push([pointAt(i + 1, j), pointAt(i + 1, j + 1), pointAt(i, j + 1)]);
+			}
+		}
+	}
+	return cells;
+}
+
 function polygonCenter(polygon) {
 	return polygon.reduce((center, point) => center.add(point), new THREE.Vector2())
 		.multiplyScalar(1 / polygon.length);
-}
-
-function mapGridPoint(x, y, polygon) {
-	const radius = Math.max(Math.abs(x), Math.abs(y));
-	if (radius === 0) return new THREE.Vector2();
-	const direction = new THREE.Vector2(x, y).normalize();
-	let boundaryDistance = Infinity;
-	for (let index = 0; index < polygon.length; index++) {
-		const start = polygon[index];
-		const edge = polygon[(index + 1) % polygon.length].clone().sub(start);
-		const denominator = direction.x * edge.y - direction.y * edge.x;
-		if (Math.abs(denominator) < 1e-8) continue;
-		const distance = (start.x * edge.y - start.y * edge.x) / denominator;
-		const edgePosition = (start.x * direction.y - start.y * direction.x) / denominator;
-		if (distance > 0 && edgePosition >= 0 && edgePosition <= 1) {
-			boundaryDistance = Math.min(boundaryDistance, distance);
-		}
-	}
-	return direction.multiplyScalar(boundaryDistance * radius);
 }
 
 function makeTextSprite(text, width, fontSize, textColor) {
