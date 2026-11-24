@@ -36,6 +36,7 @@ const editor = document.querySelector('#editor');
 const editorInput = document.querySelector('#editor-input');
 const palettePicker = document.querySelector('#palette-picker');
 const paletteSwatches = document.querySelector('#palette-swatches');
+const collapsedGoals = new Set();
 
 const faceDirections = [
 	new THREE.Vector3(1, 0, 0),
@@ -204,17 +205,35 @@ function renderHierarchy() {
 
 		const goalRow = document.createElement('div');
 		goalRow.className = 'goal-row subgoal-row';
-		goalRow.innerHTML = `<span class="branch">${goalIndex === 0 ? '└' : '├'}</span>`;
+		const isCollapsed = collapsedGoals.has(goalIndex);
+		const toggle = document.createElement('button');
+		toggle.type = 'button';
+		toggle.className = 'branch-toggle';
+		toggle.textContent = isCollapsed ? '›' : '⌄';
+		toggle.setAttribute('aria-expanded', String(!isCollapsed));
+		toggle.setAttribute('aria-label', `${isCollapsed ? 'Expand' : 'Collapse'} ${goal.title} actions`);
+		toggle.addEventListener('click', () => {
+			if (collapsedGoals.has(goalIndex)) collapsedGoals.delete(goalIndex);
+			else collapsedGoals.add(goalIndex);
+			renderHierarchy();
+		});
+		goalRow.appendChild(toggle);
 		goalRow.appendChild(makeInput(goal.title, 'goal', goalIndex, null));
 		section.appendChild(goalRow);
 
+		const actionList = document.createElement('div');
+		actionList.id = `goal-actions-${goalIndex}`;
+		actionList.className = 'goal-actions';
+		actionList.hidden = isCollapsed;
+		toggle.setAttribute('aria-controls', actionList.id);
 		goal.actions.forEach((action, actionIndex) => {
 			const actionRow = document.createElement('div');
 			actionRow.className = 'goal-row action-row';
 			actionRow.innerHTML = '<span class="branch">└</span>';
 			actionRow.appendChild(makeInput(action, 'action', goalIndex, actionIndex));
-			section.appendChild(actionRow);
+			actionList.appendChild(actionRow);
 		});
+		section.appendChild(actionList);
 		hierarchy.appendChild(section);
 	});
 }

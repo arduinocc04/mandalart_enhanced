@@ -77,6 +77,12 @@
 			.palette-caption { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
 			.goal-row { display: grid; grid-template-columns: 17px 1fr; align-items: center; gap: 5px; margin: 4px 0; }
 			.goal-row .branch { color: #b7ad9b; text-align: center; font-size: 12px; }
+			.branch-toggle {
+				display: grid; place-items: center; width: 17px; height: 28px;
+				border: 0; border-radius: 5px; background: transparent;
+				color: var(--sage); font-size: 16px; cursor: pointer;
+			}
+			.branch-toggle:hover { background: #f1ece2; color: var(--accent); }
 			.goal-row input, #main-input {
 				width: 100%; min-width: 0; border: 1px solid transparent; border-radius: 7px;
 				background: transparent; color: var(--ink); padding: 8px 9px;
