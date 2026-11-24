@@ -258,7 +258,7 @@ function createFace(normal, faceIndex) {
 	cubeRoot.add(face);
 
 	const goal = project.goals[faceIndex];
-	const tileSize = 10 / 3;
+	const tileSize = 10.08 / 3;
 	const positions = [
 		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
 		[-tileSize, 0], [0, 0], [tileSize, 0],
@@ -267,12 +267,12 @@ function createFace(normal, faceIndex) {
 	const palette = getPalette();
 	const gridPoints = [];
 	for (let index = 0; index <= 3; index++) {
-		const edge = -5 + tileSize * index;
+		const edge = -tileSize * 1.5 + tileSize * index;
 		gridPoints.push(
-			new THREE.Vector3(-5, edge, 0.036),
-			new THREE.Vector3(5, edge, 0.036),
-			new THREE.Vector3(edge, -5, 0.036),
-			new THREE.Vector3(edge, 5, 0.036)
+			new THREE.Vector3(-tileSize * 1.5, edge, 0.036),
+			new THREE.Vector3(tileSize * 1.5, edge, 0.036),
+			new THREE.Vector3(edge, -tileSize * 1.5, 0.036),
+			new THREE.Vector3(edge, tileSize * 1.5, 0.036)
 		);
 	}
 	const gridGeometry = new THREE.BufferGeometry().setFromPoints(gridPoints);
@@ -298,9 +298,9 @@ function createFace(normal, faceIndex) {
 		tile.add(mesh);
 		tileObjects.push(mesh);
 
-		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 64 : 56, isCenter ? '#fffaf1' : '#4a4b41');
+		const label = makeTextSprite(text, 300, 56, isCenter ? '#fffaf1' : '#4a4b41');
 		label.position.z = 0.045;
-		const labelWidth = isCenter ? 2.85 : 2.55;
+		const labelWidth = 2.75;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
 		tile.add(label);
 		tile.position.set(x, y, 0.035);
@@ -336,7 +336,7 @@ function makeTextSprite(text, width, fontSize, textColor) {
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 	const label = new THREE.Mesh(
-		new THREE.PlaneGeometry(1, canvas.height / canvas.width),
+		new THREE.PlaneGeometry(1, 1),
 		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	label.userData.aspectRatio = canvas.height / canvas.width;
