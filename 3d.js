@@ -105,7 +105,10 @@ function init() {
 		saveProject();
 	});
 	editorInput.addEventListener('keydown', (event) => {
-		if (event.key === 'Enter') saveEditor();
+		if (event.key === 'Enter' && !event.shiftKey) {
+			event.preventDefault();
+			saveEditor();
+		}
 		if (event.key === 'Escape') closeEditor();
 	});
 }
@@ -313,7 +316,7 @@ function makeTextSprite(text, width, fontSize, textColor) {
 	canvas.width = width;
 	let context = canvas.getContext('2d');
 	const fontFamily = 'ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif';
-	const words = text.trim().split(/\s+/).filter(Boolean);
+	const paragraphs = text.split(/\r?\n/).map((paragraph) => paragraph.trim().split(/\s+/).filter(Boolean));
 	let renderedFontSize = fontSize;
 	let lines = wrapText(renderedFontSize);
 	while (renderedFontSize > 30 && lines.length * (renderedFontSize + 5) > width * 0.85) {
@@ -352,8 +355,10 @@ function makeTextSprite(text, width, fontSize, textColor) {
 		context.font = `700 ${size}px ${fontFamily}`;
 		const maxWidth = width - 24;
 		const wrappedLines = [];
-		let line = '';
-		const pushWord = (word) => {
+		paragraphs.forEach((words, paragraphIndex) => {
+			if (paragraphIndex > 0) wrappedLines.push('');
+			let line = '';
+			const pushWord = (word) => {
 			const isCjk = /[\u1100-\u11ff\u3130-\u318f\u3400-\u9fff\ua960-\ua97f\uac00-\ud7ff]/i.test(word);
 			if (isCjk) {
 				const graphemes = typeof Intl.Segmenter === 'function'
@@ -392,9 +397,10 @@ function makeTextSprite(text, width, fontSize, textColor) {
 			} else {
 				line = candidate;
 			}
-		};
-		words.forEach(pushWord);
-		if (line) wrappedLines.push(line);
+			};
+			words.forEach(pushWord);
+			if (line) wrappedLines.push(line);
+		});
 		return wrappedLines.length ? wrappedLines : [''];
 	}
 }

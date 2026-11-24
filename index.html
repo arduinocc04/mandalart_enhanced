@@ -134,9 +134,12 @@
 				font-size: 21px; font-weight: 500;
 			}
 			#editor-input {
-				width: 100%; border: 1px solid #ddd4c5; border-radius: 9px;
+				width: 100%; min-height: 112px; resize: vertical;
+				border: 1px solid #ddd4c5; border-radius: 9px;
 				background: #fffefa; color: var(--ink); padding: 12px;
+				line-height: 1.45;
 			}
+			.editor-hint { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
 			.editor-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 15px; }
 			.editor-actions button {
 				min-height: 38px; border: 1px solid var(--line); border-radius: 8px;
@@ -191,7 +194,8 @@
 		<div id="editor" role="dialog" aria-modal="true">
 			<div id="editor-panel">
 				<h2>Edit goal text</h2>
-				<input id="editor-input" type="text" maxlength="80">
+				<textarea id="editor-input" rows="3" maxlength="80" aria-label="Goal text"></textarea>
+				<p class="editor-hint">Shift+Enter inserts a line break. Enter saves.</p>
 				<div class="editor-actions">
 					<button id="cancel-edit" type="button">Cancel</button>
 					<button id="save-edit" type="button">Save</button>
