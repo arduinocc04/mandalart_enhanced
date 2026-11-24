@@ -52,6 +52,23 @@
 			.toolbar button:hover { border-color: #c9b9a2; background: #f4eee3; }
 			.toolbar button:first-child:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
 			.toolbar button:active { transform: translateY(1px); }
+			.palette-control {
+				margin: -7px 0 18px; padding: 12px 13px;
+				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+			}
+			.palette-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+			.palette-head label { color: #56584f; font-size: 12px; font-weight: 700; }
+			#palette-picker {
+				max-width: 150px; border: 1px solid #e8dfd0; border-radius: 7px;
+				background: #fbf9f3; color: var(--ink); padding: 6px 26px 6px 9px;
+				font-size: 12px; cursor: pointer;
+			}
+			#palette-swatches { display: flex; gap: 6px; margin-top: 10px; }
+			.palette-swatch {
+				width: 19px; height: 19px; flex: 0 0 19px;
+				border: 1px solid rgba(41, 44, 39, .13); border-radius: 50%;
+			}
+			.palette-caption { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
 			.goal-row { display: grid; grid-template-columns: 17px 1fr; align-items: center; gap: 5px; margin: 4px 0; }
 			.goal-row .branch { color: #b7ad9b; text-align: center; font-size: 12px; }
 			.goal-row input, #main-input {
@@ -151,6 +168,14 @@
 					<button id="export-model" type="button">Export 3D Model</button>
 					<button id="export-image" type="button">Image</button>
 				</div>
+				<section class="palette-control" aria-label="Cube color palette">
+					<div class="palette-head">
+						<label for="palette-picker">Cube palette</label>
+						<select id="palette-picker"></select>
+					</div>
+					<div id="palette-swatches" aria-hidden="true"></div>
+					<p class="palette-caption">6 goal colors · 1 shared action color</p>
+				</section>
 				<div id="hierarchy-content"></div>
 			</aside>
 			<main id="stage"></main>
