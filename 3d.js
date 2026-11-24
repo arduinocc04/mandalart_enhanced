@@ -86,6 +86,24 @@ function init() {
 		renderCube();
 		saveProject();
 	});
+	paletteSwatches.addEventListener('input', (event) => {
+		const input = event.target;
+		if (!(input instanceof HTMLInputElement) || input.type !== 'color') return;
+
+		const palette = getPalette();
+		const colors = {
+			goals: palette.goals.map(colorToHex),
+			actions: colorToHex(palette.actions)
+		};
+		const colorIndex = Number(input.dataset.colorIndex);
+		if (colorIndex === 6) colors.actions = input.value;
+		else colors.goals[colorIndex] = input.value;
+
+		project.paletteColors ??= {};
+		project.paletteColors[project.paletteId] = colors;
+		renderCube();
+		saveProject();
+	});
 	editorInput.addEventListener('keydown', (event) => {
 		if (event.key === 'Enter') saveEditor();
 		if (event.key === 'Escape') closeEditor();
@@ -118,7 +136,24 @@ function renderAll() {
 }
 
 function getPalette() {
-	return palettes.find((palette) => palette.id === project.paletteId) ?? palettes[0];
+	const palette = palettes.find((option) => option.id === project.paletteId) ?? palettes[0];
+	const customColors = project.paletteColors?.[palette.id];
+	if (!customColors) return palette;
+	return {
+		...palette,
+		goals: palette.goals.map((color, index) => parseHexColor(customColors.goals?.[index]) ?? color),
+		actions: parseHexColor(customColors.actions) ?? palette.actions
+	};
+}
+
+function parseHexColor(value) {
+	return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+		? Number.parseInt(value.slice(1), 16)
+		: null;
+}
+
+function colorToHex(color) {
+	return `#${color.toString(16).padStart(6, '0')}`;
 }
 
 function renderPalettePicker() {
@@ -137,11 +172,18 @@ function renderPalettePicker() {
 function renderPaletteSwatches() {
 	const palette = getPalette();
 	paletteSwatches.replaceChildren(...[...palette.goals, palette.actions].map((color, index) => {
-		const swatch = document.createElement('span');
-		swatch.className = 'palette-swatch';
-		swatch.title = index < 6 ? `Goal ${index + 1}` : 'All 48 actions';
-		swatch.style.backgroundColor = `#${color.toString(16).padStart(6, '0')}`;
-		return swatch;
+		const control = document.createElement('label');
+		control.className = 'palette-color-control';
+		const name = index < 6 ? `Goal ${index + 1}` : 'Actions';
+		const input = document.createElement('input');
+		input.type = 'color';
+		input.value = colorToHex(color);
+		input.dataset.colorIndex = String(index);
+		input.setAttribute('aria-label', index < 6 ? `${name} color` : 'Shared action color');
+		const label = document.createElement('span');
+		label.textContent = name;
+		control.append(input, label);
+		return control;
 	}));
 }
 
@@ -223,13 +265,28 @@ function createFace(normal, faceIndex) {
 		[-tileSize, -tileSize], [0, -tileSize], [tileSize, -tileSize]
 	];
 	const palette = getPalette();
+	const gridPoints = [];
+	for (let index = 0; index <= 3; index++) {
+		const edge = -5 + tileSize * index;
+		gridPoints.push(
+			new THREE.Vector3(-5, edge, 0.036),
+			new THREE.Vector3(5, edge, 0.036),
+			new THREE.Vector3(edge, -5, 0.036),
+			new THREE.Vector3(edge, 5, 0.036)
+		);
+	}
+	const gridGeometry = new THREE.BufferGeometry().setFromPoints(gridPoints);
+	face.add(new THREE.LineSegments(
+		gridGeometry,
+		new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.38 })
+	));
 
 	positions.forEach(([x, y], gridIndex) => {
 		const isCenter = gridIndex === 4;
 		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
 		const text = isCenter ? goal.title : goal.actions[actionIndex];
 		const tile = new THREE.Group();
-		const geometry = new THREE.BoxGeometry(tileSize, tileSize, 0.12);
+		const geometry = new THREE.PlaneGeometry(tileSize, tileSize);
 		const color = isCenter ? palette.goals[faceIndex] : palette.actions;
 		const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
 		mesh.userData.baseColor = color;
@@ -241,14 +298,10 @@ function createFace(normal, faceIndex) {
 		tile.add(mesh);
 		tileObjects.push(mesh);
 
-		tile.add(new THREE.LineSegments(
-			new THREE.EdgesGeometry(geometry),
-			new THREE.LineBasicMaterial({ color: isCenter ? 0xfff8e9 : 0xc8beac })
-		));
-
 		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 64 : 56, isCenter ? '#fffaf1' : '#4a4b41');
-		label.position.z = 0.1;
-		label.scale.set(isCenter ? 2.4 : 2.15, isCenter ? 0.82 : 0.74, 1);
+		label.position.z = 0.045;
+		const labelWidth = isCenter ? 2.85 : 2.55;
+		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
 		tile.add(label);
 		tile.position.set(x, y, 0.035);
 		face.add(tile);
@@ -258,41 +311,67 @@ function createFace(normal, faceIndex) {
 function makeTextSprite(text, width, fontSize, textColor) {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
-	canvas.height = 150;
-	const context = canvas.getContext('2d');
-	context.clearRect(0, 0, canvas.width, canvas.height);
-	context.font = `700 ${fontSize}px ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif`;
+	let context = canvas.getContext('2d');
+	const fontFamily = 'ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif';
+	const words = text.trim().split(/\s+/).filter(Boolean);
+	let renderedFontSize = fontSize;
+	let lines = wrapText(renderedFontSize);
+	while (renderedFontSize > 30 && lines.length * (renderedFontSize + 5) > width * 0.85) {
+		renderedFontSize -= 2;
+		lines = wrapText(renderedFontSize);
+	}
+
+	const lineHeight = renderedFontSize + 5;
+	canvas.height = Math.max(100, lines.length * lineHeight + 16);
+	context = canvas.getContext('2d');
+	context.font = `700 ${renderedFontSize}px ${fontFamily}`;
 	context.textAlign = 'center';
 	context.textBaseline = 'middle';
 	context.fillStyle = textColor;
-
-	const words = text.split(' ');
-	const lines = [];
-	let line = '';
-	words.forEach((word) => {
-		const test = line ? `${line} ${word}` : word;
-		if (context.measureText(test).width > canvas.width - 24) {
-			lines.push(line);
-			line = word;
-		} else {
-			line = test;
-		}
+	lines.forEach((textLine, index) => {
+		context.fillText(textLine, canvas.width / 2, 8 + lineHeight * (index + 0.5));
 	});
-	lines.push(line);
-
-	const lineHeight = fontSize + 5;
-	const startY = 75 - ((lines.length - 1) * lineHeight) / 2;
-	lines.forEach((textLine, index) => context.fillText(textLine, canvas.width / 2, startY + index * lineHeight));
 
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 	const label = new THREE.Mesh(
-		new THREE.PlaneGeometry(1, 1),
+		new THREE.PlaneGeometry(1, canvas.height / canvas.width),
 		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
 	);
+	label.userData.aspectRatio = canvas.height / canvas.width;
 	label.userData.isTextLabel = true;
 	return label;
+
+	function wrapText(size) {
+		context.font = `700 ${size}px ${fontFamily}`;
+		const maxWidth = width - 24;
+		const wrappedLines = [];
+		let line = '';
+		const pushWord = (word) => {
+			let remaining = word;
+			while (context.measureText(remaining).width > maxWidth) {
+				let split = 1;
+				while (split < remaining.length && context.measureText(`${remaining.slice(0, split + 1)}-`).width <= maxWidth) split++;
+				if (line) {
+					wrappedLines.push(line);
+					line = '';
+				}
+				wrappedLines.push(`${remaining.slice(0, split)}-`);
+				remaining = remaining.slice(split);
+			}
+			const candidate = line ? `${line} ${remaining}` : remaining;
+			if (line && context.measureText(candidate).width > maxWidth) {
+				wrappedLines.push(line);
+				line = remaining;
+			} else {
+				line = candidate;
+			}
+		};
+		words.forEach(pushWord);
+		if (line) wrappedLines.push(line);
+		return wrappedLines.length ? wrappedLines : [''];
+	}
 }
 
 function onPointerMove(event) {
