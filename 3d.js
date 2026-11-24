@@ -41,7 +41,8 @@ animate();
 
 function init() {
 	scene = new THREE.Scene();
-	scene.fog = new THREE.FogExp2(0x090e19, 0.018);
+	scene.background = new THREE.Color(0xf2ede3);
+	scene.fog = new THREE.Fog(0xf2ede3, 42, 100);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -58,14 +59,16 @@ function init() {
 	controls.maxDistance = 40;
 	controls.target.set(0, 0, 0);
 
-	scene.add(new THREE.HemisphereLight(0xd7e3ff, 0x111827, 2.1));
-	const light = new THREE.DirectionalLight(0xffffff, 2.4);
+	scene.add(new THREE.HemisphereLight(0xfff8ec, 0x81745f, 2.3));
+	const light = new THREE.DirectionalLight(0xfff2dc, 2.5);
 	light.position.set(12, 18, 16);
 	scene.add(light);
+	const fillLight = new THREE.DirectionalLight(0xe0e8df, 1.1);
+	fillLight.position.set(-12, -6, -10);
+	scene.add(fillLight);
 
 	raycaster = new THREE.Raycaster();
 	pointer = new THREE.Vector2();
-	createStarField();
 
 	renderer.domElement.addEventListener('pointermove', onPointerMove);
 	renderer.domElement.addEventListener('click', onCubeClick);
@@ -168,19 +171,19 @@ function renderCube() {
 	const core = new THREE.Mesh(
 		new THREE.BoxGeometry(10, 10, 10),
 		new THREE.MeshPhysicalMaterial({
-			color: 0x263551, transparent: true, opacity: 0.16,
-			roughness: 0.16, metalness: 0.18, side: THREE.DoubleSide, depthWrite: false
+			color: 0xd8c9aa, transparent: true, opacity: 0.12,
+			roughness: 0.38, metalness: 0.02, side: THREE.DoubleSide, depthWrite: false
 		})
 	);
 	cubeRoot.add(core);
 	cubeRoot.add(new THREE.LineSegments(
 		new THREE.EdgesGeometry(core.geometry),
-		new THREE.LineBasicMaterial({ color: 0xaac1ed, transparent: true, opacity: 0.62 })
+		new THREE.LineBasicMaterial({ color: 0x786f60, transparent: true, opacity: 0.42 })
 	));
 
 	faceDirections.forEach((normal, faceIndex) => createFace(normal, faceIndex));
 
-	const title = makeTextSprite(project.main, 480, 58);
+	const title = makeTextSprite(project.main, 480, 58, '#34362f');
 	title.position.set(0, 0, 0);
 	title.scale.set(7.2, 2.2, 1);
 	title.userData.editable = { kind: 'main', goalIndex: null, actionIndex: null };
@@ -200,19 +203,19 @@ function createFace(normal, faceIndex) {
 		[-3.1, 0], [0, 0], [3.1, 0],
 		[-3.1, -3.1], [0, -3.1], [3.1, -3.1]
 	];
-	const palette = [0x70a5ff, 0xc08cff, 0x69d3bd, 0xf2b86b, 0xf17c91, 0x8fbcff];
+	const palette = [0x78856a, 0xb46e4f, 0xc49b54, 0x64807c, 0x987889, 0x70849a];
 
 	positions.forEach(([x, y], gridIndex) => {
 		const isCenter = gridIndex === 4;
 		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
 		const text = isCenter ? goal.title : goal.actions[actionIndex];
 		const tile = new THREE.Group();
-		const geometry = new THREE.BoxGeometry(2.72, 2.72, isCenter ? 0.16 : 0.10);
-		const color = isCenter ? palette[faceIndex] : 0x1c2a43;
+		const geometry = new THREE.BoxGeometry(2.72, 2.72, isCenter ? 0.18 : 0.11);
+		const color = isCenter ? palette[faceIndex] : 0xfaf7ef;
 		const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
-			color, roughness: 0.32, metalness: 0.10,
-			emissive: new THREE.Color(color).multiplyScalar(isCenter ? 0.12 : 0.025),
-			transparent: true, opacity: isCenter ? 0.92 : 0.78
+			color, roughness: isCenter ? 0.48 : 0.68, metalness: 0.01,
+			emissive: new THREE.Color(isCenter ? color : 0xe9e1d2).multiplyScalar(isCenter ? 0.055 : 0.025),
+			transparent: true, opacity: isCenter ? 0.98 : 0.96
 		}));
 		mesh.userData.editable = isCenter
 			? { kind: 'goal', goalIndex: faceIndex, actionIndex: null }
@@ -224,12 +227,12 @@ function createFace(normal, faceIndex) {
 		tile.add(new THREE.LineSegments(
 			new THREE.EdgesGeometry(geometry),
 			new THREE.LineBasicMaterial({
-				color: isCenter ? 0xffffff : 0x8ba1c4,
-				transparent: true, opacity: isCenter ? 0.82 : 0.38
+				color: isCenter ? 0xfff8e9 : 0xc8beac,
+				transparent: true, opacity: isCenter ? 0.7 : 0.78
 			})
 		));
 
-		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 54 : 46);
+		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 54 : 46, isCenter ? '#fffaf1' : '#4a4b41');
 		label.position.z = isCenter ? 0.12 : 0.09;
 		label.scale.set(isCenter ? 2.15 : 1.9, isCenter ? 0.72 : 0.64, 1);
 		tile.add(label);
@@ -238,7 +241,7 @@ function createFace(normal, faceIndex) {
 	});
 }
 
-function makeTextSprite(text, width, fontSize) {
+function makeTextSprite(text, width, fontSize, textColor) {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
 	canvas.height = 150;
@@ -247,9 +250,9 @@ function makeTextSprite(text, width, fontSize) {
 	context.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
 	context.textAlign = 'center';
 	context.textBaseline = 'middle';
-	context.fillStyle = '#ffffff';
-	context.shadowColor = 'rgba(0,0,0,.8)';
-	context.shadowBlur = 8;
+	context.fillStyle = textColor;
+	context.shadowColor = 'rgba(40,38,31,.12)';
+	context.shadowBlur = 3;
 
 	const words = text.split(' ');
 	const lines = [];
@@ -278,19 +281,6 @@ function makeTextSprite(text, width, fontSize) {
 	);
 	label.userData.isTextLabel = true;
 	return label;
-}
-
-function createStarField() {
-	const positions = [];
-	for (let i = 0; i < 1000; i++) {
-		positions.push(THREE.MathUtils.randFloatSpread(90), THREE.MathUtils.randFloatSpread(90), THREE.MathUtils.randFloatSpread(70) - 18);
-	}
-	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-	scene.add(new THREE.Points(
-		geometry,
-		new THREE.PointsMaterial({ color: 0xa4b9d9, size: 0.028, transparent: true, opacity: 0.62 })
-	));
 }
 
 function onPointerMove(event) {
