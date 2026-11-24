@@ -258,7 +258,7 @@ function createFace(normal, faceIndex) {
 	cubeRoot.add(face);
 
 	const goal = project.goals[faceIndex];
-	const tileSize = 10.08 / 3;
+	const tileSize = 10.2 / 3;
 	const positions = [
 		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
 		[-tileSize, 0], [0, 0], [tileSize, 0],
