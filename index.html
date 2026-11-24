@@ -5,76 +5,192 @@
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<style>
+			:root {
+				color-scheme: light;
+				font-family: ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif;
+				font-synthesis: none;
+				text-rendering: optimizeLegibility;
+				--ink: #292c27;
+				--muted: #77796f;
+				--paper: #f5f1e8;
+				--panel: #fbf9f3;
+				--line: #e7e1d5;
+				--accent: #a45e3b;
+				--accent-dark: #77452f;
+				--sage: #6d806a;
+			}
 			* { box-sizing: border-box; }
 			html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 			body {
-				font-family: Inter, system-ui, sans-serif;
-				background: radial-gradient(circle at 50% 45%, #263451 0, #101827 58%, #080c14 100%);
-				color: #fff;
+				background: var(--paper);
+				color: var(--ink);
 			}
-			#app { width: 100%; height: 100%; display: grid; grid-template-columns: 320px 1fr; }
+			button, input { font: inherit; }
+			#app { width: 100%; height: 100%; display: grid; grid-template-columns: 340px minmax(0, 1fr); }
 			#hierarchy {
 				position: relative; z-index: 20; height: 100%; overflow-y: auto;
-				background: rgba(8, 13, 24, .92); border-right: 1px solid rgba(255,255,255,.09);
-				padding: 18px 16px 90px;
-				backdrop-filter: blur(16px);
+				background: var(--panel); border-right: 1px solid var(--line);
+				padding: 34px 25px 88px; box-shadow: 8px 0 32px rgba(58, 47, 31, .035);
 			}
-			#hierarchy h1 { margin: 0 0 14px; font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
-			.toolbar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+			.eyebrow {
+				margin: 0 0 8px; color: var(--accent); font-size: 10px;
+				font-weight: 750; letter-spacing: .18em; text-transform: uppercase;
+			}
+			#hierarchy h1 {
+				margin: 0; color: var(--ink);
+				font-size: 29px; font-weight: 500; letter-spacing: -.035em;
+			}
+			.panel-intro { margin: 8px 0 23px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+			.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 			.toolbar button {
-				border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
-				background: rgba(38,52,81,.8); color: #fff; padding: 7px 10px; cursor: pointer;
+				min-height: 38px; border: 1px solid var(--line); border-radius: 9px;
+				background: #fffefa; color: #4a4b43; padding: 8px 12px;
+				font-size: 12px; font-weight: 650; cursor: pointer;
+				transition: background .18s ease, border-color .18s ease, transform .18s ease;
 			}
-			.goal-row { display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 4px; margin: 5px 0; }
-			.goal-row .branch { color: #8290aa; text-align: center; }
+			.toolbar button:first-child { border-color: var(--accent); background: var(--accent); color: #fffaf3; }
+			.toolbar button:hover { border-color: #c9b9a2; background: #f4eee3; }
+			.toolbar button:first-child:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
+			.toolbar button:active { transform: translateY(1px); }
+			.palette-control {
+				margin: -7px 0 18px; padding: 12px 13px;
+				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+			}
+			.palette-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+			.palette-head label { color: #56584f; font-size: 12px; font-weight: 700; }
+			#palette-picker {
+				max-width: 150px; border: 1px solid #e8dfd0; border-radius: 7px;
+				background: #fbf9f3; color: var(--ink); padding: 6px 26px 6px 9px;
+				font-size: 12px; cursor: pointer;
+			}
+			#palette-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px 5px; margin-top: 10px; }
+			.palette-color-control { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
+			.palette-color-control input {
+				width: 20px; height: 20px; flex: 0 0 20px; padding: 1px;
+				border: 1px solid rgba(41, 44, 39, .18); border-radius: 50%;
+				background: transparent; cursor: pointer;
+			}
+			.palette-color-control input::-webkit-color-swatch-wrapper { padding: 0; }
+			.palette-color-control input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+			.palette-color-control input::-moz-color-swatch { border: 0; border-radius: 50%; }
+			.palette-color-control input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+			.palette-caption { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
+			.goal-row { display: grid; grid-template-columns: 17px 1fr; align-items: center; gap: 5px; margin: 4px 0; }
+			.goal-row .branch { color: #b7ad9b; text-align: center; font-size: 12px; }
+			.branch-toggle {
+				display: grid; place-items: center; width: 17px; height: 28px;
+				border: 0; border-radius: 5px; background: transparent;
+				color: var(--sage); font-size: 16px; cursor: pointer;
+			}
+			.branch-toggle:hover { background: #f1ece2; color: var(--accent); }
 			.goal-row input, #main-input {
-				width: 100%; border: 1px solid transparent; border-radius: 7px;
-				background: transparent; color: #fff; padding: 7px 8px; font: inherit;
+				width: 100%; min-width: 0; border: 1px solid transparent; border-radius: 7px;
+				background: transparent; color: var(--ink); padding: 8px 9px;
+				font-size: 13px; line-height: 1.35; transition: background .18s ease, border-color .18s ease;
 			}
-			.goal-row input:hover, #main-input:hover { border-color: rgba(255,255,255,.12); }
-			.goal-row input:focus, #main-input:focus {
-				outline: none; border-color: #75a9ff; background: rgba(117,169,255,.08);
+			.goal-row input:hover, #main-input:hover { border-color: #e8dfd0; background: #fffefa; }
+			.goal-row input:focus, #main-input:focus, #editor-input:focus {
+				outline: none; border-color: #b97b59; background: #fffefa;
+				box-shadow: 0 0 0 3px rgba(164, 94, 59, .12);
 			}
-			.main-row { margin-bottom: 12px; }
-			.main-row label { display: block; margin: 0 0 5px 7px; color: #97a5bc; font-size: 12px; }
-			.subgoal { margin-top: 8px; }
-			.subgoal-row input { font-weight: 700; color: #dce8ff; }
-			.action-row input { color: #b9c6d9; font-size: 13px; }
-			#stage { position: relative; min-width: 0; height: 100%; }
+			.main-row {
+				margin: 0 0 17px; padding: 14px 12px 12px;
+				border: 1px solid #e8ddcd; border-radius: 11px; background: #f6f0e5;
+			}
+			.main-row label {
+				display: block; margin: 0 0 4px 8px; color: var(--accent);
+				font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase;
+			}
+			.main-row #main-input {
+				font-size: 17px; font-weight: 600; letter-spacing: -.015em;
+			}
+			.subgoal { margin-top: 5px; padding: 7px 7px 9px; border-bottom: 1px solid #eee9df; }
+			.subgoal:last-child { border-bottom: 0; }
+			.subgoal-row { margin-bottom: 2px; }
+			.subgoal-row .branch { color: var(--sage); font-size: 15px; }
+			.subgoal-row input { color: #3d5140; font-size: 13px; font-weight: 700; }
+			.action-row input { color: #686a62; font-size: 12px; }
+			#stage {
+				position: relative; min-width: 0; height: 100%;
+				background: radial-gradient(ellipse at 52% 46%, #fffdf8 0%, #f2ede3 68%, #e9e2d5 100%);
+			}
 			#stage canvas { display: block; }
 			#breadcrumb {
-				position: fixed; z-index: 10; bottom: 18px; left: calc(320px + (100% - 320px) / 2);
-				transform: translateX(-50%); border: 1px solid rgba(255,255,255,.12);
-				border-radius: 999px; background: rgba(12,18,31,.82);
-				padding: 9px 16px; color: #dbe5ff; backdrop-filter: blur(10px);
+				position: fixed; z-index: 10; bottom: 20px; left: calc(340px + (100% - 340px) / 2);
+				transform: translateX(-50%); max-width: min(70vw, 520px);
+				overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+				border: 1px solid rgba(216, 207, 190, .9); border-radius: 999px;
+				background: rgba(255, 253, 248, .9); box-shadow: 0 6px 24px rgba(66, 54, 35, .08);
+				padding: 10px 16px; color: #53584b;
+				font-size: 13px; backdrop-filter: blur(10px);
 			}
-			#hint { position: fixed; z-index: 10; right: 18px; bottom: 18px; font-size: 12px; color: rgba(255,255,255,.55); }
+			#hint { position: fixed; z-index: 10; right: 20px; bottom: 23px; color: #888578; font-size: 11px; letter-spacing: .015em; }
 			#editor {
 				position: fixed; z-index: 50; inset: 0; display: none; place-items: center;
-				background: rgba(3,7,14,.58); backdrop-filter: blur(8px);
+				background: rgba(44, 40, 32, .32); backdrop-filter: blur(7px);
 			}
 			#editor.open { display: grid; }
-			#editor-panel { width: min(420px, calc(100vw - 32px)); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #151d2c; padding: 18px; }
-			#editor-panel h2 { margin: 0 0 12px; font-size: 16px; }
-			#editor-input { width: 100%; border: 1px solid #4d668e; border-radius: 9px; background: #0d1421; color: #fff; padding: 12px; font: inherit; }
-			.editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-			.editor-actions button { border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
-			#save-edit { background: #75a9ff; color: #08111f; }
-			#cancel-edit { background: #30394a; color: #fff; }
-			@media (max-width: 760px) {
-				#app { grid-template-columns: 260px 1fr; }
-				#breadcrumb { left: calc(260px + (100% - 260px) / 2); }
+			#editor-panel {
+				width: min(420px, calc(100vw - 32px)); border: 1px solid #e8ddcd;
+				border-radius: 16px; background: var(--panel);
+				box-shadow: 0 22px 70px rgba(44, 40, 32, .18); padding: 23px;
+			}
+			#editor-panel h2 {
+				margin: 0 0 15px; color: var(--ink);
+				font-size: 21px; font-weight: 500;
+			}
+			#editor-input {
+				width: 100%; min-height: 112px; resize: vertical;
+				border: 1px solid #ddd4c5; border-radius: 9px;
+				background: #fffefa; color: var(--ink); padding: 12px;
+				line-height: 1.45;
+			}
+			.editor-hint { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+			.editor-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 15px; }
+			.editor-actions button {
+				min-height: 38px; border: 1px solid var(--line); border-radius: 8px;
+				padding: 8px 14px; font-size: 13px; font-weight: 650; cursor: pointer;
+			}
+			#save-edit { border-color: var(--accent); background: var(--accent); color: #fffaf3; }
+			#save-edit:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
+			#cancel-edit { background: #fffefa; color: #55564f; }
+			#cancel-edit:hover { background: #f4eee3; }
+			:focus-visible { outline: 3px solid rgba(164, 94, 59, .5); outline-offset: 2px; }
+			@media (max-width: 900px) {
+				#app { grid-template-columns: 300px minmax(0, 1fr); }
+				#hierarchy { padding: 25px 19px 80px; }
+				#breadcrumb { left: calc(300px + (100% - 300px) / 2); }
+				#hint { display: none; }
+			}
+			@media (max-width: 640px) {
+				#app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 42vh) minmax(0, 1fr); }
+				#hierarchy { grid-row: 1; padding: 20px 18px 18px; border-right: 0; border-bottom: 1px solid var(--line); }
+				#hierarchy h1 { font-size: 25px; }
+				.panel-intro { margin: 5px 0 14px; }
+				.toolbar { margin-bottom: 14px; }
+				#stage { grid-row: 2; }
+				#breadcrumb { left: 50%; bottom: 12px; max-width: calc(100vw - 32px); }
 			}
 		</style>
 	</head>
 	<body>
 		<div id="app">
 			<aside id="hierarchy">
+				<p class="eyebrow">Make room for what matters</p>
 				<h1>Mandalart Cube</h1>
+				<p class="panel-intro">Shape your bigger picture, one thoughtful step at a time.</p>
 				<div class="toolbar">
 					<button id="export-model" type="button">Export 3D Model</button>
 					<button id="export-image" type="button">Image</button>
 				</div>
+				<section class="palette-control" aria-label="Cube color palette">
+					<div class="palette-head">
+						<label for="palette-picker">Cube palette</label>
+						<select id="palette-picker"></select>
+					</div>
+					<div id="palette-swatches"></div>
+					<p class="palette-caption">6 goal colors · 1 shared action color</p>
+				</section>
 				<div id="hierarchy-content"></div>
 			</aside>
 			<main id="stage"></main>
@@ -84,7 +200,8 @@
 		<div id="editor" role="dialog" aria-modal="true">
 			<div id="editor-panel">
 				<h2>Edit goal text</h2>
-				<input id="editor-input" type="text" maxlength="80">
+				<textarea id="editor-input" rows="3" maxlength="80" aria-label="Goal text"></textarea>
+				<p class="editor-hint">Shift+Enter inserts a line break. Enter saves.</p>
 				<div class="editor-actions">
 					<button id="cancel-edit" type="button">Cancel</button>
 					<button id="save-edit" type="button">Save</button>

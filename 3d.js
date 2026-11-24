@@ -5,6 +5,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 const STORAGE_KEY = 'mandalart-cube-project';
 const defaultProject = {
 	main: 'Build a better life',
+	paletteId: 'earth',
 	goals: [
 		{ title: 'Health', actions: ['Exercise', 'Nutrition', 'Sleep', 'Checkups', 'Hydration', 'Posture', 'Recovery', 'Mindfulness'] },
 		{ title: 'Learning', actions: ['Read', 'Take courses', 'Practice', 'Find mentors', 'Build projects', 'Review notes', 'Share ideas', 'Stay curious'] },
@@ -15,16 +16,27 @@ const defaultProject = {
 	]
 };
 
+const palettes = [
+	{ id: 'earth', name: 'Earth', goals: [0x78856a, 0xb46e4f, 0xc49b54, 0x64807c, 0x987889, 0x70849a], actions: 0xfaf7ef },
+	{ id: 'garden', name: 'Garden', goals: [0x54745c, 0x8a9b68, 0xc1a264, 0xd17f5f, 0x6f9c99, 0x9a7898], actions: 0xf1f4e9 },
+	{ id: 'coastal', name: 'Coastal', goals: [0x3f7180, 0x69a5a2, 0xd0ae73, 0xcc826b, 0x65789f, 0x8e7c9a], actions: 0xeaf3f2 },
+	{ id: 'sunset', name: 'Sunset', goals: [0xa95745, 0xc87552, 0xe0a353, 0x718b78, 0x8b7187, 0x6d8294], actions: 0xf7eee5 }
+];
+
 let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
 let cubeRoot;
 let editing = null;
 const tileObjects = [];
+let hoveredTile = null;
 const stage = document.querySelector('#stage');
 const breadcrumb = document.querySelector('#breadcrumb');
 const hierarchy = document.querySelector('#hierarchy-content');
 const editor = document.querySelector('#editor');
 const editorInput = document.querySelector('#editor-input');
+const palettePicker = document.querySelector('#palette-picker');
+const paletteSwatches = document.querySelector('#palette-swatches');
+const collapsedGoals = new Set([0, 1, 2, 3, 4, 5]);
 
 const faceDirections = [
 	new THREE.Vector3(1, 0, 0),
@@ -41,7 +53,7 @@ animate();
 
 function init() {
 	scene = new THREE.Scene();
-	scene.fog = new THREE.FogExp2(0x090e19, 0.018);
+	scene.background = new THREE.Color(0xf2ede3);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -58,14 +70,8 @@ function init() {
 	controls.maxDistance = 40;
 	controls.target.set(0, 0, 0);
 
-	scene.add(new THREE.HemisphereLight(0xd7e3ff, 0x111827, 2.1));
-	const light = new THREE.DirectionalLight(0xffffff, 2.4);
-	light.position.set(12, 18, 16);
-	scene.add(light);
-
 	raycaster = new THREE.Raycaster();
 	pointer = new THREE.Vector2();
-	createStarField();
 
 	renderer.domElement.addEventListener('pointermove', onPointerMove);
 	renderer.domElement.addEventListener('click', onCubeClick);
@@ -75,8 +81,35 @@ function init() {
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);
+	palettePicker.addEventListener('change', () => {
+		project.paletteId = palettePicker.value;
+		renderPaletteSwatches();
+		renderCube();
+		saveProject();
+	});
+	paletteSwatches.addEventListener('input', (event) => {
+		const input = event.target;
+		if (!(input instanceof HTMLInputElement) || input.type !== 'color') return;
+
+		const palette = getPalette();
+		const colors = {
+			goals: palette.goals.map(colorToHex),
+			actions: colorToHex(palette.actions)
+		};
+		const colorIndex = Number(input.dataset.colorIndex);
+		if (colorIndex === 6) colors.actions = input.value;
+		else colors.goals[colorIndex] = input.value;
+
+		project.paletteColors ??= {};
+		project.paletteColors[project.paletteId] = colors;
+		renderCube();
+		saveProject();
+	});
 	editorInput.addEventListener('keydown', (event) => {
-		if (event.key === 'Enter') saveEditor();
+		if (event.key === 'Enter' && !event.shiftKey) {
+			event.preventDefault();
+			saveEditor();
+		}
 		if (event.key === 'Escape') closeEditor();
 	});
 }
@@ -99,10 +132,63 @@ function saveProject() {
 }
 
 function renderAll() {
+	renderPalettePicker();
 	renderHierarchy();
 	renderCube();
 	breadcrumb.textContent = `Main goal: ${project.main}`;
 	saveProject();
+}
+
+function getPalette() {
+	const palette = palettes.find((option) => option.id === project.paletteId) ?? palettes[0];
+	const customColors = project.paletteColors?.[palette.id];
+	if (!customColors) return palette;
+	return {
+		...palette,
+		goals: palette.goals.map((color, index) => parseHexColor(customColors.goals?.[index]) ?? color),
+		actions: parseHexColor(customColors.actions) ?? palette.actions
+	};
+}
+
+function parseHexColor(value) {
+	return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+		? Number.parseInt(value.slice(1), 16)
+		: null;
+}
+
+function colorToHex(color) {
+	return `#${color.toString(16).padStart(6, '0')}`;
+}
+
+function renderPalettePicker() {
+	const selectedPalette = getPalette();
+	project.paletteId = selectedPalette.id;
+	palettePicker.replaceChildren(...palettes.map((palette) => {
+		const option = document.createElement('option');
+		option.value = palette.id;
+		option.textContent = palette.name;
+		return option;
+	}));
+	palettePicker.value = selectedPalette.id;
+	renderPaletteSwatches();
+}
+
+function renderPaletteSwatches() {
+	const palette = getPalette();
+	paletteSwatches.replaceChildren(...[...palette.goals, palette.actions].map((color, index) => {
+		const control = document.createElement('label');
+		control.className = 'palette-color-control';
+		const name = index < 6 ? `Goal ${index + 1}` : 'Actions';
+		const input = document.createElement('input');
+		input.type = 'color';
+		input.value = colorToHex(color);
+		input.dataset.colorIndex = String(index);
+		input.setAttribute('aria-label', index < 6 ? `${name} color` : 'Shared action color');
+		const label = document.createElement('span');
+		label.textContent = name;
+		control.append(input, label);
+		return control;
+	}));
 }
 
 function renderHierarchy() {
@@ -119,17 +205,35 @@ function renderHierarchy() {
 
 		const goalRow = document.createElement('div');
 		goalRow.className = 'goal-row subgoal-row';
-		goalRow.innerHTML = `<span class="branch">${goalIndex === 0 ? '└' : '├'}</span>`;
+		const isCollapsed = collapsedGoals.has(goalIndex);
+		const toggle = document.createElement('button');
+		toggle.type = 'button';
+		toggle.className = 'branch-toggle';
+		toggle.textContent = isCollapsed ? '›' : '⌄';
+		toggle.setAttribute('aria-expanded', String(!isCollapsed));
+		toggle.setAttribute('aria-label', `${isCollapsed ? 'Expand' : 'Collapse'} ${goal.title} actions`);
+		toggle.addEventListener('click', () => {
+			if (collapsedGoals.has(goalIndex)) collapsedGoals.delete(goalIndex);
+			else collapsedGoals.add(goalIndex);
+			renderHierarchy();
+		});
+		goalRow.appendChild(toggle);
 		goalRow.appendChild(makeInput(goal.title, 'goal', goalIndex, null));
 		section.appendChild(goalRow);
 
+		const actionList = document.createElement('div');
+		actionList.id = `goal-actions-${goalIndex}`;
+		actionList.className = 'goal-actions';
+		actionList.hidden = isCollapsed;
+		toggle.setAttribute('aria-controls', actionList.id);
 		goal.actions.forEach((action, actionIndex) => {
 			const actionRow = document.createElement('div');
 			actionRow.className = 'goal-row action-row';
 			actionRow.innerHTML = '<span class="branch">└</span>';
 			actionRow.appendChild(makeInput(action, 'action', goalIndex, actionIndex));
-			section.appendChild(actionRow);
+			actionList.appendChild(actionRow);
 		});
+		section.appendChild(actionList);
 		hierarchy.appendChild(section);
 	});
 }
@@ -162,30 +266,11 @@ function renderCube() {
 		disposeObject(cubeRoot);
 	}
 	tileObjects.length = 0;
+	hoveredTile = null;
 	cubeRoot = new THREE.Group();
 	scene.add(cubeRoot);
 
-	const core = new THREE.Mesh(
-		new THREE.BoxGeometry(10, 10, 10),
-		new THREE.MeshPhysicalMaterial({
-			color: 0x263551, transparent: true, opacity: 0.16,
-			roughness: 0.16, metalness: 0.18, side: THREE.DoubleSide, depthWrite: false
-		})
-	);
-	cubeRoot.add(core);
-	cubeRoot.add(new THREE.LineSegments(
-		new THREE.EdgesGeometry(core.geometry),
-		new THREE.LineBasicMaterial({ color: 0xaac1ed, transparent: true, opacity: 0.62 })
-	));
-
 	faceDirections.forEach((normal, faceIndex) => createFace(normal, faceIndex));
-
-	const title = makeTextSprite(project.main, 480, 58);
-	title.position.set(0, 0, 0);
-	title.scale.set(7.2, 2.2, 1);
-	title.userData.editable = { kind: 'main', goalIndex: null, actionIndex: null };
-	tileObjects.push(title);
-	cubeRoot.add(title);
 }
 
 function createFace(normal, faceIndex) {
@@ -195,25 +280,39 @@ function createFace(normal, faceIndex) {
 	cubeRoot.add(face);
 
 	const goal = project.goals[faceIndex];
+	const tileSize = 10.14 / 3;
 	const positions = [
-		[-3.1, 3.1], [0, 3.1], [3.1, 3.1],
-		[-3.1, 0], [0, 0], [3.1, 0],
-		[-3.1, -3.1], [0, -3.1], [3.1, -3.1]
+		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
+		[-tileSize, 0], [0, 0], [tileSize, 0],
+		[-tileSize, -tileSize], [0, -tileSize], [tileSize, -tileSize]
 	];
-	const palette = [0x70a5ff, 0xc08cff, 0x69d3bd, 0xf2b86b, 0xf17c91, 0x8fbcff];
+	const palette = getPalette();
+	const gridPoints = [];
+	for (let index = 0; index <= 3; index++) {
+		const edge = -tileSize * 1.5 + tileSize * index;
+		gridPoints.push(
+			new THREE.Vector3(-tileSize * 1.5, edge, 0.036),
+			new THREE.Vector3(tileSize * 1.5, edge, 0.036),
+			new THREE.Vector3(edge, -tileSize * 1.5, 0.036),
+			new THREE.Vector3(edge, tileSize * 1.5, 0.036)
+		);
+	}
+	const gridGeometry = new THREE.BufferGeometry().setFromPoints(gridPoints);
+	face.add(new THREE.LineSegments(
+		gridGeometry,
+		new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.38 })
+	));
 
 	positions.forEach(([x, y], gridIndex) => {
 		const isCenter = gridIndex === 4;
 		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
 		const text = isCenter ? goal.title : goal.actions[actionIndex];
 		const tile = new THREE.Group();
-		const geometry = new THREE.BoxGeometry(2.72, 2.72, isCenter ? 0.16 : 0.10);
-		const color = isCenter ? palette[faceIndex] : 0x1c2a43;
-		const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
-			color, roughness: 0.32, metalness: 0.10,
-			emissive: new THREE.Color(color).multiplyScalar(isCenter ? 0.12 : 0.025),
-			transparent: true, opacity: isCenter ? 0.92 : 0.78
-		}));
+		const geometry = new THREE.PlaneGeometry(tileSize, tileSize);
+		const color = isCenter ? palette.goals[faceIndex] : palette.actions;
+		const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
+		mesh.userData.baseColor = color;
+		mesh.userData.hoverColor = new THREE.Color(color).multiplyScalar(isCenter ? 0.78 : 0.88).getHex();
 		mesh.userData.editable = isCenter
 			? { kind: 'goal', goalIndex: faceIndex, actionIndex: null }
 			: { kind: 'action', goalIndex: faceIndex, actionIndex };
@@ -221,76 +320,108 @@ function createFace(normal, faceIndex) {
 		tile.add(mesh);
 		tileObjects.push(mesh);
 
-		tile.add(new THREE.LineSegments(
-			new THREE.EdgesGeometry(geometry),
-			new THREE.LineBasicMaterial({
-				color: isCenter ? 0xffffff : 0x8ba1c4,
-				transparent: true, opacity: isCenter ? 0.82 : 0.38
-			})
-		));
-
-		const label = makeTextSprite(text, isCenter ? 300 : 270, isCenter ? 54 : 46);
-		label.position.z = isCenter ? 0.12 : 0.09;
-		label.scale.set(isCenter ? 2.15 : 1.9, isCenter ? 0.72 : 0.64, 1);
+		const label = makeTextSprite(text, 300, 56, isCenter ? '#fffaf1' : '#4a4b41');
+		label.position.z = 0.045;
+		const labelWidth = 2.75;
+		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
 		tile.add(label);
 		tile.position.set(x, y, 0.035);
 		face.add(tile);
 	});
 }
 
-function makeTextSprite(text, width, fontSize) {
+function makeTextSprite(text, width, fontSize, textColor) {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
-	canvas.height = 150;
-	const context = canvas.getContext('2d');
-	context.clearRect(0, 0, canvas.width, canvas.height);
-	context.font = `700 ${fontSize}px Inter, Arial, sans-serif`;
+	let context = canvas.getContext('2d');
+	const fontFamily = 'ui-rounded, "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif';
+	const paragraphs = text.split(/\r?\n/).map((paragraph) => paragraph.trim().split(/\s+/).filter(Boolean));
+	let renderedFontSize = fontSize;
+	let lines = wrapText(renderedFontSize);
+	while (renderedFontSize > 30 && lines.length * (renderedFontSize + 5) > width * 0.85) {
+		renderedFontSize -= 2;
+		lines = wrapText(renderedFontSize);
+	}
+
+	const lineHeight = renderedFontSize + 5;
+	canvas.height = Math.max(100, lines.length * lineHeight + 16);
+	context = canvas.getContext('2d');
+	context.font = `700 ${renderedFontSize}px ${fontFamily}`;
 	context.textAlign = 'center';
-	context.textBaseline = 'middle';
-	context.fillStyle = '#ffffff';
-	context.shadowColor = 'rgba(0,0,0,.8)';
-	context.shadowBlur = 8;
-
-	const words = text.split(' ');
-	const lines = [];
-	let line = '';
-	words.forEach((word) => {
-		const test = line ? `${line} ${word}` : word;
-		if (context.measureText(test).width > canvas.width - 24) {
-			lines.push(line);
-			line = word;
-		} else {
-			line = test;
-		}
+	context.textBaseline = 'alphabetic';
+	context.fillStyle = textColor;
+	lines.forEach((textLine, index) => {
+		const metrics = context.measureText(textLine);
+		const ascent = metrics.actualBoundingBoxAscent || renderedFontSize * 0.8;
+		const descent = metrics.actualBoundingBoxDescent || renderedFontSize * 0.2;
+		const glyphHeight = ascent + descent;
+		const baseline = 8 + lineHeight * index + (lineHeight - glyphHeight) / 2 + ascent;
+		context.fillText(textLine, canvas.width / 2, baseline);
 	});
-	lines.push(line);
-
-	const lineHeight = fontSize + 5;
-	const startY = 75 - ((lines.length - 1) * lineHeight) / 2;
-	lines.forEach((textLine, index) => context.fillText(textLine, canvas.width / 2, startY + index * lineHeight));
 
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 	const label = new THREE.Mesh(
 		new THREE.PlaneGeometry(1, 1),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
 	);
+	label.userData.aspectRatio = canvas.height / canvas.width;
 	label.userData.isTextLabel = true;
 	return label;
-}
 
-function createStarField() {
-	const positions = [];
-	for (let i = 0; i < 1000; i++) {
-		positions.push(THREE.MathUtils.randFloatSpread(90), THREE.MathUtils.randFloatSpread(90), THREE.MathUtils.randFloatSpread(70) - 18);
+	function wrapText(size) {
+		context.font = `700 ${size}px ${fontFamily}`;
+		const maxWidth = width - 24;
+		const wrappedLines = [];
+		paragraphs.forEach((words, paragraphIndex) => {
+			if (paragraphIndex > 0 && words.length === 0) wrappedLines.push('');
+			let line = '';
+			const pushWord = (word) => {
+			const isCjk = /[\u1100-\u11ff\u3130-\u318f\u3400-\u9fff\ua960-\ua97f\uac00-\ud7ff]/i.test(word);
+			if (isCjk) {
+				const graphemes = typeof Intl.Segmenter === 'function'
+					? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word), (part) => part.segment)
+					: Array.from(word);
+				let separator = line ? ' ' : '';
+				graphemes.forEach((grapheme) => {
+					const candidate = `${line}${separator}${grapheme}`;
+					if (line && context.measureText(candidate).width > maxWidth) {
+						wrappedLines.push(line);
+						line = grapheme;
+					} else {
+						line = candidate;
+					}
+					separator = '';
+				});
+				return;
+			}
+
+			let remaining = word;
+			while (context.measureText(remaining).width > maxWidth) {
+				let split = 1;
+				const graphemes = Array.from(remaining);
+				while (split < graphemes.length && context.measureText(`${graphemes.slice(0, split + 1).join('')}-`).width <= maxWidth) split++;
+				if (line) {
+					wrappedLines.push(line);
+					line = '';
+				}
+				wrappedLines.push(`${graphemes.slice(0, split).join('')}-`);
+				remaining = graphemes.slice(split).join('');
+			}
+			const candidate = line ? `${line} ${remaining}` : remaining;
+			if (line && context.measureText(candidate).width > maxWidth) {
+				wrappedLines.push(line);
+				line = remaining;
+			} else {
+				line = candidate;
+			}
+			};
+			words.forEach(pushWord);
+			if (line) wrappedLines.push(line);
+		});
+		return wrappedLines.length ? wrappedLines : [''];
 	}
-	const geometry = new THREE.BufferGeometry();
-	geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-	scene.add(new THREE.Points(
-		geometry,
-		new THREE.PointsMaterial({ color: 0xa4b9d9, size: 0.028, transparent: true, opacity: 0.62 })
-	));
 }
 
 function onPointerMove(event) {
@@ -300,12 +431,12 @@ function onPointerMove(event) {
 	raycaster.setFromCamera(pointer, camera);
 	const hits = raycaster.intersectObjects(tileObjects, false);
 	document.body.style.cursor = hits.length ? 'pointer' : 'default';
-	tileObjects.forEach((object) => {
-		if (object.userData.tileGroup) object.userData.tileGroup.scale.setScalar(1);
-	});
-	if (hits.length && hits[0].object.userData.tileGroup) {
-		hits[0].object.userData.tileGroup.scale.setScalar(1.06);
+	const nextHoveredTile = hits[0]?.object;
+	if (hoveredTile && hoveredTile !== nextHoveredTile) {
+		hoveredTile.material.color.setHex(hoveredTile.userData.baseColor);
 	}
+	if (nextHoveredTile) nextHoveredTile.material.color.setHex(nextHoveredTile.userData.hoverColor);
+	hoveredTile = nextHoveredTile ?? null;
 }
 
 function onCubeClick(event) {
