@@ -36,7 +36,7 @@ const editor = document.querySelector('#editor');
 const editorInput = document.querySelector('#editor-input');
 const palettePicker = document.querySelector('#palette-picker');
 const paletteSwatches = document.querySelector('#palette-swatches');
-const collapsedGoals = new Set();
+const collapsedGoals = new Set([0, 1, 2, 3, 4, 5]);
 
 const faceDirections = [
 	new THREE.Vector3(1, 0, 0),
