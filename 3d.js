@@ -326,10 +326,15 @@ function makeTextSprite(text, width, fontSize, textColor) {
 	context = canvas.getContext('2d');
 	context.font = `700 ${renderedFontSize}px ${fontFamily}`;
 	context.textAlign = 'center';
-	context.textBaseline = 'middle';
+	context.textBaseline = 'alphabetic';
 	context.fillStyle = textColor;
 	lines.forEach((textLine, index) => {
-		context.fillText(textLine, canvas.width / 2, 8 + lineHeight * (index + 0.5));
+		const metrics = context.measureText(textLine);
+		const ascent = metrics.actualBoundingBoxAscent || renderedFontSize * 0.8;
+		const descent = metrics.actualBoundingBoxDescent || renderedFontSize * 0.2;
+		const glyphHeight = ascent + descent;
+		const baseline = 8 + lineHeight * index + (lineHeight - glyphHeight) / 2 + ascent;
+		context.fillText(textLine, canvas.width / 2, baseline);
 	});
 
 	const texture = new THREE.CanvasTexture(canvas);
@@ -349,16 +354,36 @@ function makeTextSprite(text, width, fontSize, textColor) {
 		const wrappedLines = [];
 		let line = '';
 		const pushWord = (word) => {
+			const isCjk = /[\u1100-\u11ff\u3130-\u318f\u3400-\u9fff\ua960-\ua97f\uac00-\ud7ff]/i.test(word);
+			if (isCjk) {
+				const graphemes = typeof Intl.Segmenter === 'function'
+					? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word), (part) => part.segment)
+					: Array.from(word);
+				let separator = line ? ' ' : '';
+				graphemes.forEach((grapheme) => {
+					const candidate = `${line}${separator}${grapheme}`;
+					if (line && context.measureText(candidate).width > maxWidth) {
+						wrappedLines.push(line);
+						line = grapheme;
+					} else {
+						line = candidate;
+					}
+					separator = '';
+				});
+				return;
+			}
+
 			let remaining = word;
 			while (context.measureText(remaining).width > maxWidth) {
 				let split = 1;
-				while (split < remaining.length && context.measureText(`${remaining.slice(0, split + 1)}-`).width <= maxWidth) split++;
+				const graphemes = Array.from(remaining);
+				while (split < graphemes.length && context.measureText(`${graphemes.slice(0, split + 1).join('')}-`).width <= maxWidth) split++;
 				if (line) {
 					wrappedLines.push(line);
 					line = '';
 				}
-				wrappedLines.push(`${remaining.slice(0, split)}-`);
-				remaining = remaining.slice(split);
+				wrappedLines.push(`${graphemes.slice(0, split).join('')}-`);
+				remaining = graphemes.slice(split).join('');
 			}
 			const candidate = line ? `${line} ${remaining}` : remaining;
 			if (line && context.measureText(candidate).width > maxWidth) {
