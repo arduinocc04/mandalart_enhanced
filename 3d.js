@@ -3,6 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 const STORAGE_KEY = 'mandalart-cube-project';
+const GROUND_Y = -0.002;
+const FACE_SURFACE_OFFSET = 0.006;
+const GRAVITY = 9.81;
+const RESTITUTION = 0.12;
+const GROUND_FRICTION = 0.82;
+const GROUND_SLIDING_DRAG = 1.8;
+const GROUND_ROLLING_DRAG = 2.4;
 const figures = [
 	{ id: 'tetrahedron', name: 'Tetrahedron', faces: 4, columns: 2, Geometry: THREE.TetrahedronGeometry },
 	{ id: 'cube', name: 'Cube', faces: 6, columns: 3, Geometry: THREE.BoxGeometry },
@@ -37,7 +44,6 @@ let figureRoot;
 let editing = null;
 let rollAnimation = null;
 let supportPoints = [];
-let figureFaceNormals = [];
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -62,7 +68,7 @@ function init() {
 		new THREE.MeshBasicMaterial({ color: 0xe9e2d5, side: THREE.DoubleSide })
 	);
 	ground.rotation.x = -Math.PI / 2;
-	ground.position.y = -0.002;
+	ground.position.y = GROUND_Y;
 	scene.add(ground);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
@@ -341,9 +347,8 @@ function renderFigure() {
 	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
 	figureRoot.add(solid);
 	const faces = collectFaces(geometry);
-	figureFaceNormals = faces.map((face) => face.normal.clone());
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
-	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + 0.006;
+	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
 	const verticalShift = figureRoot.position.y - previousRootY;
 	controls.target.y += verticalShift;
 	camera.position.y += verticalShift;
@@ -772,58 +777,110 @@ function animate() {
 
 function startRoll() {
 	if (!figureRoot) return;
-	const start = { x: figureRoot.rotation.x, y: figureRoot.rotation.y, z: figureRoot.rotation.z };
-	const topNormal = figureFaceNormals[Math.floor(Math.random() * figureFaceNormals.length)];
-	const alignTop = new THREE.Quaternion().setFromUnitVectors(topNormal, new THREE.Vector3(0, 1, 0));
-	const randomYaw = new THREE.Quaternion().setFromAxisAngle(
-		new THREE.Vector3(0, 1, 0),
-		Math.random() * Math.PI * 2
-	);
-	const targetEuler = new THREE.Euler().setFromQuaternion(randomYaw.multiply(alignTop), 'XYZ');
-	const spinTo = (angle) => {
-		const direction = Math.random() < 0.5 ? -1 : 1;
-		const turns = 2 + Math.floor(Math.random() * 3);
-		return angle + direction * turns * Math.PI * 2;
-	};
 	rollAnimation = {
-		start,
-		target: {
-			x: spinTo(targetEuler.x),
-			y: spinTo(targetEuler.y),
-			z: spinTo(targetEuler.z)
-		},
-		startPosition: figureRoot.position.clone(),
-		targetX: figureRoot.position.x + (Math.random() - 0.5) * 2.4,
-		targetZ: figureRoot.position.z + (Math.random() - 0.5) * 2.4,
-		startedAt: performance.now(),
-		duration: 2300
+		linearVelocity: new THREE.Vector3(
+			(Math.random() - 0.5) * 2.4,
+			7 + Math.random() * 3,
+			(Math.random() - 0.5) * 2.4
+		),
+		angularVelocity: new THREE.Vector3(
+			(Math.random() - 0.5) * 6,
+			(Math.random() - 0.5) * 6,
+			(Math.random() - 0.5) * 6
+		),
+		lastUpdate: performance.now(),
+		sleepTime: 0
 	};
 }
 
 function updateRollAnimation(now) {
 	if (!rollAnimation) return;
-	const { start, target, startPosition, targetX, targetZ, startedAt, duration } = rollAnimation;
-	const progress = Math.max(0, Math.min((now - startedAt) / duration, 1));
-	const eased = 1 - (1 - progress) ** 3;
-	figureRoot.rotation.set(
-		start.x + (target.x - start.x) * eased,
-		start.y + (target.y - start.y) * eased,
-		start.z + (target.z - start.z) * eased
-	);
-	const flightEnd = 0.72;
-	const flightProgress = Math.min(progress / flightEnd, 1);
-	const flightHeight = 2.8 * 4 * flightProgress * (1 - flightProgress);
-	const landingProgress = Math.max(0, (progress - flightEnd) / (1 - flightEnd));
-	const bounce = progress >= flightEnd
-		? 0.45 * Math.abs(Math.sin(landingProgress * Math.PI * 3)) * Math.exp(-landingProgress * 4)
-		: 0;
-	figureRoot.position.x = startPosition.x + (targetX - startPosition.x) * progress;
-	figureRoot.position.z = startPosition.z + (targetZ - startPosition.z) * progress;
-	figureRoot.position.y = getRestHeight(new THREE.Quaternion().setFromEuler(figureRoot.rotation)) +
-		0.006 + flightHeight + bounce;
-	if (progress === 1) {
-		figureRoot.rotation.set(target.x, target.y, target.z);
-		figureRoot.position.y = getRestHeight(new THREE.Quaternion().setFromEuler(figureRoot.rotation)) + 0.006;
-		rollAnimation = null;
+	const elapsed = Math.max(0, Math.min((now - rollAnimation.lastUpdate) / 1000, 0.05));
+	rollAnimation.lastUpdate = now;
+	const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
+	const stepSize = elapsed / steps;
+	for (let step = 0; step < steps && rollAnimation; step++) {
+		stepFigurePhysics(stepSize);
 	}
+}
+
+function stepFigurePhysics(deltaTime) {
+	const state = rollAnimation;
+	const root = figureRoot;
+	state.linearVelocity.y -= GRAVITY * deltaTime;
+	root.position.addScaledVector(state.linearVelocity, deltaTime);
+
+	const angularSpeed = state.angularVelocity.length();
+	if (angularSpeed > 1e-8) {
+		const angularStep = new THREE.Quaternion().setFromAxisAngle(
+			state.angularVelocity.clone().multiplyScalar(1 / angularSpeed),
+			angularSpeed * deltaTime
+		);
+		root.quaternion.premultiply(angularStep).normalize();
+	}
+
+	const rotatedSupport = supportPoints.map((point) => point.clone().applyQuaternion(root.quaternion));
+	const lowestPointY = root.position.y + Math.min(...rotatedSupport.map((point) => point.y)) - FACE_SURFACE_OFFSET;
+	let inContact = lowestPointY <= GROUND_Y + 0.001;
+	if (inContact) {
+		if (lowestPointY < GROUND_Y) root.position.y += GROUND_Y - lowestPointY;
+		resolveGroundContact(rotatedSupport, lowestPointY, state, deltaTime);
+		const slidingDamping = Math.exp(-GROUND_SLIDING_DRAG * deltaTime);
+		state.linearVelocity.x *= slidingDamping;
+		state.linearVelocity.z *= slidingDamping;
+		state.angularVelocity.multiplyScalar(Math.exp(-GROUND_ROLLING_DRAG * deltaTime));
+	}
+
+	if (inContact && state.linearVelocity.length() < 0.5 && state.angularVelocity.length() < 0.7) {
+		state.sleepTime += deltaTime;
+		if (state.sleepTime >= 0.3) {
+			root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
+			state.linearVelocity.set(0, 0, 0);
+			state.angularVelocity.set(0, 0, 0);
+			rollAnimation = null;
+		}
+	} else {
+		state.sleepTime = 0;
+	}
+}
+
+function resolveGroundContact(rotatedSupport, lowestPointY, state, deltaTime) {
+	const contacts = rotatedSupport.filter((point) =>
+		figureRoot.position.y + point.y - FACE_SURFACE_OFFSET <= GROUND_Y + 0.02);
+	const contactOffset = contacts.reduce((sum, point) => sum.add(point), new THREE.Vector3())
+		.multiplyScalar(1 / contacts.length);
+	const normal = new THREE.Vector3(0, 1, 0);
+	const inertia = 0.4 * supportPoints.reduce((radius, point) => Math.max(radius, point.length()), 0) ** 2;
+	const inverseMass = 1;
+	const pointVelocity = state.linearVelocity.clone()
+		.add(new THREE.Vector3().crossVectors(state.angularVelocity, contactOffset));
+	const normalSpeed = pointVelocity.dot(normal);
+	const normalArm = new THREE.Vector3().crossVectors(contactOffset, normal);
+	const normalDenominator = inverseMass + normalArm.lengthSq() / inertia;
+	const isImpact = normalSpeed < -0.45;
+	const isSupported = lowestPointY <= GROUND_Y + 0.0001 && state.linearVelocity.y <= 0.05;
+	const normalImpulseMagnitude = normalSpeed < 0
+		? -(1 + (isImpact ? RESTITUTION : 0)) * normalSpeed / normalDenominator
+		: isSupported ? GRAVITY * deltaTime : 0;
+	if (normalImpulseMagnitude === 0) return;
+	const normalImpulse = normal.clone().multiplyScalar(normalImpulseMagnitude);
+	state.linearVelocity.addScaledVector(normalImpulse, inverseMass);
+	state.angularVelocity.add(
+		new THREE.Vector3().crossVectors(contactOffset, normalImpulse).multiplyScalar(1 / inertia)
+	);
+
+	const contactVelocity = state.linearVelocity.clone()
+		.add(new THREE.Vector3().crossVectors(state.angularVelocity, contactOffset));
+	const tangent = contactVelocity.sub(normal.clone().multiplyScalar(contactVelocity.dot(normal)));
+	const tangentSpeed = tangent.length();
+	if (tangentSpeed < 1e-8) return;
+	tangent.multiplyScalar(-1 / tangentSpeed);
+	const tangentArm = new THREE.Vector3().crossVectors(contactOffset, tangent);
+	const tangentDenominator = inverseMass + tangentArm.lengthSq() / inertia;
+	const frictionMagnitude = Math.min(tangentSpeed / tangentDenominator, GROUND_FRICTION * normalImpulseMagnitude);
+	const frictionImpulse = tangent.multiplyScalar(frictionMagnitude);
+	state.linearVelocity.addScaledVector(frictionImpulse, inverseMass);
+	state.angularVelocity.add(
+		new THREE.Vector3().crossVectors(contactOffset, frictionImpulse).multiplyScalar(1 / inertia)
+	);
 }
