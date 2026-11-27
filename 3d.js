@@ -36,6 +36,8 @@ let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
 let rollAnimation = null;
+let supportPoints = [];
+let figureFaceNormals = [];
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -55,6 +57,13 @@ animate();
 function init() {
 	scene = new THREE.Scene();
 	scene.background = new THREE.Color(0xf2ede3);
+	const ground = new THREE.Mesh(
+		new THREE.PlaneGeometry(200, 200),
+		new THREE.MeshBasicMaterial({ color: 0xe9e2d5, side: THREE.DoubleSide })
+	);
+	ground.rotation.x = -Math.PI / 2;
+	ground.position.y = -0.002;
+	scene.add(ground);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -314,6 +323,7 @@ function updateText(kind, goalIndex, actionIndex, text) {
 }
 
 function renderFigure() {
+	const previousRootY = figureRoot?.position.y ?? 0;
 	if (figureRoot) {
 		scene.remove(figureRoot);
 		disposeObject(figureRoot);
@@ -327,10 +337,34 @@ function renderFigure() {
 	const geometry = id === 'cube'
 		? new Geometry(10.1, 10.1, 10.1)
 		: new Geometry(7.5, 0);
+	supportPoints = collectSupportPoints(geometry);
 	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
 	figureRoot.add(solid);
 	const faces = collectFaces(geometry);
+	figureFaceNormals = faces.map((face) => face.normal.clone());
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
+	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + 0.006;
+	const verticalShift = figureRoot.position.y - previousRootY;
+	controls.target.y += verticalShift;
+	camera.position.y += verticalShift;
+}
+
+function collectSupportPoints(geometry) {
+	const positions = geometry.attributes.position;
+	const points = [];
+	for (let index = 0; index < positions.count; index++) {
+		const point = new THREE.Vector3().fromBufferAttribute(positions, index);
+		if (!points.some((existing) => existing.distanceToSquared(point) < 1e-8)) points.push(point);
+	}
+	return points;
+}
+
+function getRestHeight(rotation) {
+	let lowestPoint = Infinity;
+	supportPoints.forEach((point) => {
+		lowestPoint = Math.min(lowestPoint, point.clone().applyQuaternion(rotation).y);
+	});
+	return -lowestPoint;
 }
 
 function collectFaces(geometry) {
@@ -739,37 +773,57 @@ function animate() {
 function startRoll() {
 	if (!figureRoot) return;
 	const start = { x: figureRoot.rotation.x, y: figureRoot.rotation.y, z: figureRoot.rotation.z };
-	const spin = () => {
+	const topNormal = figureFaceNormals[Math.floor(Math.random() * figureFaceNormals.length)];
+	const alignTop = new THREE.Quaternion().setFromUnitVectors(topNormal, new THREE.Vector3(0, 1, 0));
+	const randomYaw = new THREE.Quaternion().setFromAxisAngle(
+		new THREE.Vector3(0, 1, 0),
+		Math.random() * Math.PI * 2
+	);
+	const targetEuler = new THREE.Euler().setFromQuaternion(randomYaw.multiply(alignTop), 'XYZ');
+	const spinTo = (angle) => {
 		const direction = Math.random() < 0.5 ? -1 : 1;
-		const turns = 3 + Math.floor(Math.random() * 3);
-		return direction * turns * Math.PI * 2 + Math.random() * Math.PI * 2;
+		const turns = 2 + Math.floor(Math.random() * 3);
+		return angle + direction * turns * Math.PI * 2;
 	};
 	rollAnimation = {
 		start,
-		target: { x: start.x + spin(), y: start.y + spin(), z: start.z + spin() },
+		target: {
+			x: spinTo(targetEuler.x),
+			y: spinTo(targetEuler.y),
+			z: spinTo(targetEuler.z)
+		},
+		startPosition: figureRoot.position.clone(),
+		targetX: figureRoot.position.x + (Math.random() - 0.5) * 2.4,
+		targetZ: figureRoot.position.z + (Math.random() - 0.5) * 2.4,
 		startedAt: performance.now(),
-		duration: 1900
+		duration: 2300
 	};
 }
 
 function updateRollAnimation(now) {
 	if (!rollAnimation) return;
-	const { start, target, startedAt, duration } = rollAnimation;
-	const progress = Math.min((now - startedAt) / duration, 1);
+	const { start, target, startPosition, targetX, targetZ, startedAt, duration } = rollAnimation;
+	const progress = Math.max(0, Math.min((now - startedAt) / duration, 1));
 	const eased = 1 - (1 - progress) ** 3;
 	figureRoot.rotation.set(
 		start.x + (target.x - start.x) * eased,
 		start.y + (target.y - start.y) * eased,
 		start.z + (target.z - start.z) * eased
 	);
-	const bounceProgress = Math.max(0, (progress - 0.72) / 0.28);
-	const bounce = progress >= 0.72
-		? 0.18 * Math.abs(Math.sin(bounceProgress * Math.PI * 3)) * Math.exp(-bounceProgress * 4)
+	const flightEnd = 0.72;
+	const flightProgress = Math.min(progress / flightEnd, 1);
+	const flightHeight = 2.8 * 4 * flightProgress * (1 - flightProgress);
+	const landingProgress = Math.max(0, (progress - flightEnd) / (1 - flightEnd));
+	const bounce = progress >= flightEnd
+		? 0.45 * Math.abs(Math.sin(landingProgress * Math.PI * 3)) * Math.exp(-landingProgress * 4)
 		: 0;
-	figureRoot.position.y = 2.4 * 4 * progress * (1 - progress) + bounce;
+	figureRoot.position.x = startPosition.x + (targetX - startPosition.x) * progress;
+	figureRoot.position.z = startPosition.z + (targetZ - startPosition.z) * progress;
+	figureRoot.position.y = getRestHeight(new THREE.Quaternion().setFromEuler(figureRoot.rotation)) +
+		0.006 + flightHeight + bounce;
 	if (progress === 1) {
 		figureRoot.rotation.set(target.x, target.y, target.z);
-		figureRoot.position.y = 0;
+		figureRoot.position.y = getRestHeight(new THREE.Quaternion().setFromEuler(figureRoot.rotation)) + 0.006;
 		rollAnimation = null;
 	}
 }
