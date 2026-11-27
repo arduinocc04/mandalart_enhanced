@@ -36,7 +36,6 @@ let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
 const tileObjects = [];
-const textFaces = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
 const breadcrumb = document.querySelector('#breadcrumb');
@@ -318,7 +317,6 @@ function renderFigure() {
 		disposeObject(figureRoot);
 	}
 	tileObjects.length = 0;
-	textFaces.length = 0;
 	hoveredTile = null;
 	figureRoot = new THREE.Group();
 	scene.add(figureRoot);
@@ -379,9 +377,8 @@ function createFace(faceData, faceIndex) {
 	face.position.copy(faceData.center).addScaledVector(faceData.normal, 0.045);
 	face.quaternion.copy(faceData.rotation);
 	figureRoot.add(face);
-	const labels = [];
-	textFaces.push({ face, labels });
 	const polygon = faceData.polygon;
+	const labelAngle = getBottomEdgeAngle(polygon);
 	const { columns } = figureInfo();
 	const bounds = polygon.reduce((result, point) => ({
 		minX: Math.min(result.minX, point.x),
@@ -430,11 +427,27 @@ function createFace(faceData, faceIndex) {
 		const label = makeTextSprite(text, 300, labelFontSize, isCenter ? '#fffaf1' : '#4a4b41');
 		const labelCenter = isCenter ? new THREE.Vector2() : polygonCenter(cell);
 		label.position.set(labelCenter.x, labelCenter.y, 0.07);
+		label.rotation.z = labelAngle;
 		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
 		face.add(label);
-		labels.push(label);
 	});
+}
+
+function getBottomEdgeAngle(polygon) {
+	let lowestMidpoint = Infinity;
+	let angle = 0;
+	polygon.forEach((start, index) => {
+		const end = polygon[(index + 1) % polygon.length];
+		const midpointY = (start.y + end.y) / 2;
+		if (midpointY < lowestMidpoint) {
+			lowestMidpoint = midpointY;
+			angle = Math.atan2(end.y - start.y, end.x - start.x);
+		}
+	});
+	if (angle > Math.PI / 2) angle -= Math.PI;
+	if (angle < -Math.PI / 2) angle += Math.PI;
+	return angle;
 }
 
 function createFaceCells(polygon, columns) {
@@ -716,23 +729,5 @@ function onWindowResize() {
 function animate() {
 	requestAnimationFrame(animate);
 	controls.update();
-	alignTextToViewport();
 	renderer.render(scene, camera);
-}
-
-function alignTextToViewport() {
-	const screenRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-	textFaces.forEach(({ face, labels }) => {
-		const faceRotation = face.getWorldQuaternion(new THREE.Quaternion());
-		const faceNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(faceRotation);
-		const localRight = screenRight.clone()
-			.addScaledVector(faceNormal, -screenRight.dot(faceNormal))
-			.applyQuaternion(faceRotation.invert());
-		if (localRight.lengthSq() > 1e-8) {
-			const angle = Math.atan2(localRight.y, localRight.x);
-			labels.forEach((label) => {
-				label.rotation.z = angle;
-			});
-		}
-	});
 }
