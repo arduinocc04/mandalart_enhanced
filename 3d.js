@@ -35,6 +35,7 @@ let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
+let rollAnimation = null;
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -77,6 +78,7 @@ function init() {
 	renderer.domElement.addEventListener('click', onFigureClick);
 	window.addEventListener('resize', onWindowResize);
 
+	document.querySelector('#roll-figure').addEventListener('click', startRoll);
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
@@ -316,6 +318,7 @@ function renderFigure() {
 		scene.remove(figureRoot);
 		disposeObject(figureRoot);
 	}
+	rollAnimation = null;
 	tileObjects.length = 0;
 	hoveredTile = null;
 	figureRoot = new THREE.Group();
@@ -729,5 +732,44 @@ function onWindowResize() {
 function animate() {
 	requestAnimationFrame(animate);
 	controls.update();
+	updateRollAnimation(performance.now());
 	renderer.render(scene, camera);
+}
+
+function startRoll() {
+	if (!figureRoot) return;
+	const start = { x: figureRoot.rotation.x, y: figureRoot.rotation.y, z: figureRoot.rotation.z };
+	const spin = () => {
+		const direction = Math.random() < 0.5 ? -1 : 1;
+		const turns = 3 + Math.floor(Math.random() * 3);
+		return direction * turns * Math.PI * 2 + Math.random() * Math.PI * 2;
+	};
+	rollAnimation = {
+		start,
+		target: { x: start.x + spin(), y: start.y + spin(), z: start.z + spin() },
+		startedAt: performance.now(),
+		duration: 1900
+	};
+}
+
+function updateRollAnimation(now) {
+	if (!rollAnimation) return;
+	const { start, target, startedAt, duration } = rollAnimation;
+	const progress = Math.min((now - startedAt) / duration, 1);
+	const eased = 1 - (1 - progress) ** 3;
+	figureRoot.rotation.set(
+		start.x + (target.x - start.x) * eased,
+		start.y + (target.y - start.y) * eased,
+		start.z + (target.z - start.z) * eased
+	);
+	const bounceProgress = Math.max(0, (progress - 0.72) / 0.28);
+	const bounce = progress >= 0.72
+		? 0.18 * Math.abs(Math.sin(bounceProgress * Math.PI * 3)) * Math.exp(-bounceProgress * 4)
+		: 0;
+	figureRoot.position.y = 2.4 * 4 * progress * (1 - progress) + bounce;
+	if (progress === 1) {
+		figureRoot.rotation.set(target.x, target.y, target.z);
+		figureRoot.position.y = 0;
+		rollAnimation = null;
+	}
 }
