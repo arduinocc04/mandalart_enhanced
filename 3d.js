@@ -3,8 +3,23 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 const STORAGE_KEY = 'mandalart-cube-project';
+const GROUND_Y = -0.002;
+const FACE_SURFACE_OFFSET = 0.006;
+const GRAVITY = 9.81;
+const RESTITUTION = 0.12;
+const GROUND_FRICTION = 0.82;
+const GROUND_SLIDING_DRAG = 1.8;
+const GROUND_ROLLING_DRAG = 2.4;
+const figures = [
+	{ id: 'tetrahedron', name: 'Tetrahedron', faces: 4, columns: 2, Geometry: THREE.TetrahedronGeometry },
+	{ id: 'cube', name: 'Cube', faces: 6, columns: 3, Geometry: THREE.BoxGeometry },
+	{ id: 'octahedron', name: 'Octahedron', faces: 8, columns: 2, Geometry: THREE.OctahedronGeometry },
+	{ id: 'dodecahedron', name: 'Dodecahedron', faces: 12, columns: 3, Geometry: THREE.DodecahedronGeometry },
+	{ id: 'icosahedron', name: 'Icosahedron', faces: 20, columns: 4, Geometry: THREE.IcosahedronGeometry }
+];
 const defaultProject = {
 	main: 'Build a better life',
+	figureId: 'cube',
 	paletteId: 'earth',
 	goals: [
 		{ title: 'Health', actions: ['Exercise', 'Nutrition', 'Sleep', 'Checkups', 'Hydration', 'Posture', 'Recovery', 'Mindfulness'] },
@@ -25,8 +40,10 @@ const palettes = [
 
 let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
-let cubeRoot;
+let figureRoot;
 let editing = null;
+let rollAnimation = null;
+let supportPoints = [];
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -36,16 +53,8 @@ const editor = document.querySelector('#editor');
 const editorInput = document.querySelector('#editor-input');
 const palettePicker = document.querySelector('#palette-picker');
 const paletteSwatches = document.querySelector('#palette-swatches');
-const collapsedGoals = new Set([0, 1, 2, 3, 4, 5]);
-
-const faceDirections = [
-	new THREE.Vector3(1, 0, 0),
-	new THREE.Vector3(-1, 0, 0),
-	new THREE.Vector3(0, 1, 0),
-	new THREE.Vector3(0, -1, 0),
-	new THREE.Vector3(0, 0, 1),
-	new THREE.Vector3(0, 0, -1)
-];
+const figurePicker = document.querySelector('#figure-picker');
+const collapsedGoals = new Set(project.goals.map((_, index) => index));
 
 init();
 renderAll();
@@ -54,6 +63,13 @@ animate();
 function init() {
 	scene = new THREE.Scene();
 	scene.background = new THREE.Color(0xf2ede3);
+	const ground = new THREE.Mesh(
+		new THREE.PlaneGeometry(200, 200),
+		new THREE.MeshBasicMaterial({ color: 0xe9e2d5, side: THREE.DoubleSide })
+	);
+	ground.rotation.x = -Math.PI / 2;
+	ground.position.y = GROUND_Y;
+	scene.add(ground);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -66,25 +82,27 @@ function init() {
 	controls = new OrbitControls(camera, renderer.domElement);
 	controls.enableDamping = true;
 	controls.dampingFactor = 0.055;
-	controls.minDistance = 14;
-	controls.maxDistance = 40;
+	controls.minDistance = 10;
+	controls.maxDistance = 50;
 	controls.target.set(0, 0, 0);
 
 	raycaster = new THREE.Raycaster();
 	pointer = new THREE.Vector2();
 
 	renderer.domElement.addEventListener('pointermove', onPointerMove);
-	renderer.domElement.addEventListener('click', onCubeClick);
+	renderer.domElement.addEventListener('click', onFigureClick);
 	window.addEventListener('resize', onWindowResize);
 
+	document.querySelector('#roll-figure').addEventListener('click', startRoll);
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);
+	figurePicker.addEventListener('change', () => changeFigure(figurePicker.value));
 	palettePicker.addEventListener('change', () => {
 		project.paletteId = palettePicker.value;
 		renderPaletteSwatches();
-		renderCube();
+		renderFigure();
 		saveProject();
 	});
 	paletteSwatches.addEventListener('input', (event) => {
@@ -97,12 +115,12 @@ function init() {
 			actions: colorToHex(palette.actions)
 		};
 		const colorIndex = Number(input.dataset.colorIndex);
-		if (colorIndex === 6) colors.actions = input.value;
+		if (colorIndex === project.goals.length) colors.actions = input.value;
 		else colors.goals[colorIndex] = input.value;
 
 		project.paletteColors ??= {};
 		project.paletteColors[project.paletteId] = colors;
-		renderCube();
+		renderFigure();
 		saveProject();
 	});
 	editorInput.addEventListener('keydown', (event) => {
@@ -119,7 +137,14 @@ function loadProject() {
 		const saved = localStorage.getItem(STORAGE_KEY);
 		if (saved) {
 			const value = JSON.parse(saved);
-			if (value.main && Array.isArray(value.goals) && value.goals.length === 6) return value;
+			if (value.main && Array.isArray(value.goals)) {
+				const figureId = figures.some((figure) => figure.id === value.figureId) ? value.figureId : 'cube';
+				value.figureId = figureId;
+				value.figureGoals ??= {};
+				value.figureGoals[figureId] ??= value.goals;
+				value.goals = normalizeGoals(value.figureGoals[figureId], figureId);
+				return value;
+			}
 		}
 	} catch (error) {
 		console.warn('Could not load the saved project.', error);
@@ -128,26 +153,66 @@ function loadProject() {
 }
 
 function saveProject() {
+	project.figureGoals ??= {};
+	project.figureGoals[project.figureId] = project.goals;
 	localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
 }
 
+function normalizeGoals(goals, figureId) {
+	const figure = figures.find((option) => option.id === figureId) ?? figures[1];
+	return Array.from({ length: figure.faces }, (_, index) => {
+		const existing = goals?.[index];
+		return {
+			title: existing?.title ?? `${figure.name} goal ${index + 1}`,
+			actions: Array.from({ length: figure.columns ** 2 - 1 }, (_, actionIndex) =>
+				existing?.actions?.[actionIndex] ?? `Action ${actionIndex + 1}`)
+		};
+	});
+}
+
+function changeFigure(figureId) {
+	project.figureGoals ??= {};
+	project.figureGoals[project.figureId] = project.goals;
+	project.figureId = figureId;
+	project.goals = normalizeGoals(project.figureGoals[figureId], figureId);
+	project.figureGoals[figureId] = project.goals;
+	collapsedGoals.clear();
+	project.goals.forEach((_, index) => collapsedGoals.add(index));
+	renderAll();
+}
+
 function renderAll() {
+	renderFigurePicker();
 	renderPalettePicker();
 	renderHierarchy();
-	renderCube();
+	renderFigure();
 	breadcrumb.textContent = `Main goal: ${project.main}`;
 	saveProject();
+}
+
+function renderFigurePicker() {
+	figurePicker.replaceChildren(...figures.map((figure) => {
+		const option = document.createElement('option');
+		option.value = figure.id;
+		option.textContent = figure.name;
+		return option;
+	}));
+	figurePicker.value = project.figureId;
 }
 
 function getPalette() {
 	const palette = palettes.find((option) => option.id === project.paletteId) ?? palettes[0];
 	const customColors = project.paletteColors?.[palette.id];
-	if (!customColors) return palette;
 	return {
 		...palette,
-		goals: palette.goals.map((color, index) => parseHexColor(customColors.goals?.[index]) ?? color),
-		actions: parseHexColor(customColors.actions) ?? palette.actions
+		goals: Array.from({ length: Math.max(palette.goals.length, figureInfo().faces) }, (_, index) =>
+			parseHexColor(customColors?.goals?.[index]) ?? palette.goals[index % palette.goals.length]),
+		actions: parseHexColor(customColors?.actions) ?? palette.actions
 	};
+}
+
+function figureInfo() {
+	return figures.find((figure) => figure.id === project.figureId) ?? figures[1];
 }
 
 function parseHexColor(value) {
@@ -175,10 +240,11 @@ function renderPalettePicker() {
 
 function renderPaletteSwatches() {
 	const palette = getPalette();
-	paletteSwatches.replaceChildren(...[...palette.goals, palette.actions].map((color, index) => {
+	const goalColors = project.goals.map((_, index) => palette.goals[index] ?? palette.goals[index % palette.goals.length]);
+	paletteSwatches.replaceChildren(...[...goalColors, palette.actions].map((color, index) => {
 		const control = document.createElement('label');
 		control.className = 'palette-color-control';
-		const name = index < 6 ? `Goal ${index + 1}` : 'Actions';
+		const name = index < project.goals.length ? `Face ${index + 1}` : 'Actions';
 		const input = document.createElement('input');
 		input.type = 'color';
 		input.value = colorToHex(color);
@@ -189,6 +255,8 @@ function renderPaletteSwatches() {
 		control.append(input, label);
 		return control;
 	}));
+	document.querySelector('#palette-caption').textContent =
+		`${project.goals.length} face colors · 1 shared action color`;
 }
 
 function renderHierarchy() {
@@ -255,79 +323,252 @@ function updateText(kind, goalIndex, actionIndex, text) {
 	if (kind === 'main') project.main = text;
 	if (kind === 'goal') project.goals[goalIndex].title = text;
 	if (kind === 'action') project.goals[goalIndex].actions[actionIndex] = text;
-	renderCube();
+	renderFigure();
 	breadcrumb.textContent = `Main goal: ${project.main}`;
 	saveProject();
 }
 
-function renderCube() {
-	if (cubeRoot) {
-		scene.remove(cubeRoot);
-		disposeObject(cubeRoot);
+function renderFigure() {
+	const previousRootY = figureRoot?.position.y ?? 0;
+	if (figureRoot) {
+		scene.remove(figureRoot);
+		disposeObject(figureRoot);
 	}
+	rollAnimation = null;
 	tileObjects.length = 0;
 	hoveredTile = null;
-	cubeRoot = new THREE.Group();
-	scene.add(cubeRoot);
-
-	faceDirections.forEach((normal, faceIndex) => createFace(normal, faceIndex));
+	figureRoot = new THREE.Group();
+	scene.add(figureRoot);
+	const { Geometry, id } = figureInfo();
+	const geometry = id === 'cube'
+		? new Geometry(10.1, 10.1, 10.1)
+		: new Geometry(7.5, 0);
+	supportPoints = collectSupportPoints(geometry);
+	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
+	figureRoot.add(solid);
+	const faces = collectFaces(geometry);
+	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
+	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
+	const verticalShift = figureRoot.position.y - previousRootY;
+	controls.target.y += verticalShift;
+	camera.position.y += verticalShift;
 }
 
-function createFace(normal, faceIndex) {
-	const face = new THREE.Group();
-	face.position.copy(normal).multiplyScalar(5.02);
-	face.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-	cubeRoot.add(face);
-
-	const goal = project.goals[faceIndex];
-	const tileSize = 10.14 / 3;
-	const positions = [
-		[-tileSize, tileSize], [0, tileSize], [tileSize, tileSize],
-		[-tileSize, 0], [0, 0], [tileSize, 0],
-		[-tileSize, -tileSize], [0, -tileSize], [tileSize, -tileSize]
-	];
-	const palette = getPalette();
-	const gridPoints = [];
-	for (let index = 0; index <= 3; index++) {
-		const edge = -tileSize * 1.5 + tileSize * index;
-		gridPoints.push(
-			new THREE.Vector3(-tileSize * 1.5, edge, 0.036),
-			new THREE.Vector3(tileSize * 1.5, edge, 0.036),
-			new THREE.Vector3(edge, -tileSize * 1.5, 0.036),
-			new THREE.Vector3(edge, tileSize * 1.5, 0.036)
-		);
+function collectSupportPoints(geometry) {
+	const positions = geometry.attributes.position;
+	const points = [];
+	for (let index = 0; index < positions.count; index++) {
+		const point = new THREE.Vector3().fromBufferAttribute(positions, index);
+		if (!points.some((existing) => existing.distanceToSquared(point) < 1e-8)) points.push(point);
 	}
-	const gridGeometry = new THREE.BufferGeometry().setFromPoints(gridPoints);
-	face.add(new THREE.LineSegments(
-		gridGeometry,
-		new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.38 })
-	));
+	return points;
+}
 
-	positions.forEach(([x, y], gridIndex) => {
-		const isCenter = gridIndex === 4;
-		const actionIndex = gridIndex > 4 ? gridIndex - 1 : gridIndex;
-		const text = isCenter ? goal.title : goal.actions[actionIndex];
-		const tile = new THREE.Group();
-		const geometry = new THREE.PlaneGeometry(tileSize, tileSize);
+function getRestHeight(rotation) {
+	let lowestPoint = Infinity;
+	supportPoints.forEach((point) => {
+		lowestPoint = Math.min(lowestPoint, point.clone().applyQuaternion(rotation).y);
+	});
+	return -lowestPoint;
+}
+
+function collectFaces(geometry) {
+	const positions = geometry.attributes.position;
+	const indices = geometry.index;
+	const faceGroups = [];
+	const tolerance = 1e-4;
+	const triangleIndices = indices ? indices.count : positions.count;
+	for (let index = 0; index < triangleIndices; index += 3) {
+		const vertices = [0, 1, 2].map((offset) => {
+			const vertexIndex = indices ? indices.getX(index + offset) : index + offset;
+			return new THREE.Vector3().fromBufferAttribute(positions, vertexIndex);
+		});
+		const normal = new THREE.Vector3()
+			.subVectors(vertices[1], vertices[0])
+			.cross(new THREE.Vector3().subVectors(vertices[2], vertices[0]))
+			.normalize();
+		const distance = normal.dot(vertices[0]);
+		let group = faceGroups.find((candidate) =>
+			candidate.normal.distanceTo(normal) < tolerance && Math.abs(candidate.distance - distance) < tolerance);
+		if (!group) {
+			group = { normal, distance, vertices: [] };
+			faceGroups.push(group);
+		}
+		group.vertices.push(...vertices);
+	}
+
+	return faceGroups.map(({ normal, vertices }) => {
+		const uniqueVertices = [];
+		vertices.forEach((vertex) => {
+			if (!uniqueVertices.some((existing) => existing.distanceToSquared(vertex) < tolerance ** 2)) {
+				uniqueVertices.push(vertex);
+			}
+		});
+		const center = uniqueVertices.reduce((sum, vertex) => sum.add(vertex), new THREE.Vector3())
+			.multiplyScalar(1 / uniqueVertices.length);
+		const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+		const inverseRotation = rotation.clone().invert();
+		const polygon = uniqueVertices.map((vertex) => vertex.clone().sub(center).applyQuaternion(inverseRotation));
+		polygon.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+		return { center, normal, rotation, polygon };
+	});
+}
+
+function createFace(faceData, faceIndex) {
+	const face = new THREE.Group();
+	face.position.copy(faceData.center).addScaledVector(faceData.normal, 0.002);
+	face.quaternion.copy(faceData.rotation);
+	figureRoot.add(face);
+	const polygon = faceData.polygon;
+	const labelAngle = getBottomEdgeAngle(polygon);
+	const { columns } = figureInfo();
+	const bounds = polygon.reduce((result, point) => ({
+		minX: Math.min(result.minX, point.x),
+		maxX: Math.max(result.maxX, point.x),
+		minY: Math.min(result.minY, point.y),
+		maxY: Math.max(result.maxY, point.y)
+	}), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+	const faceSize = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+	const cellWidth = faceSize / columns;
+	const cellHeight = cellWidth;
+	const palette = getPalette();
+	const goal = project.goals[faceIndex];
+	const { cells, centerIndex } = createFaceCells(polygon, columns);
+	cells.forEach((cell, cellIndex) => {
+		const isCenter = cellIndex === centerIndex;
+		const actionIndex = cellIndex < centerIndex ? cellIndex : cellIndex - 1;
+		const text = isCenter ? goal.title : goal.actions[actionIndex] ?? '';
 		const color = isCenter ? palette.goals[faceIndex] : palette.actions;
-		const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
+		const shape = new THREE.BufferGeometry();
+		const vertices = [];
+		const center = polygonCenter(cell);
+		for (let index = 0; index < cell.length; index++) {
+			const current = cell[index];
+			const next = cell[(index + 1) % cell.length];
+			vertices.push(center.x, center.y, 0.004, current.x, current.y, 0.004, next.x, next.y, 0.004);
+		}
+		shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+		shape.computeVertexNormals();
+		const mesh = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
 		mesh.userData.baseColor = color;
 		mesh.userData.hoverColor = new THREE.Color(color).multiplyScalar(isCenter ? 0.78 : 0.88).getHex();
 		mesh.userData.editable = isCenter
 			? { kind: 'goal', goalIndex: faceIndex, actionIndex: null }
 			: { kind: 'action', goalIndex: faceIndex, actionIndex };
-		mesh.userData.tileGroup = tile;
-		tile.add(mesh);
+		face.add(mesh);
 		tileObjects.push(mesh);
 
-		const label = makeTextSprite(text, 300, 56, isCenter ? '#fffaf1' : '#4a4b41');
-		label.position.z = 0.045;
-		const labelWidth = 2.75;
+		const borderPoints = cell.map((point) => new THREE.Vector3(point.x, point.y, 0.008));
+		borderPoints.push(borderPoints[0]);
+		face.add(new THREE.Line(
+			new THREE.BufferGeometry().setFromPoints(borderPoints),
+			new THREE.LineBasicMaterial({ color: 0x716b60, transparent: true, opacity: 0.62 })
+		));
+		const labelScale = columns >= 3 ? 0.72 : 0.5;
+		const labelFontSize = columns >= 3 ? 50 : 42;
+		const label = makeTextSprite(text, 300, labelFontSize, isCenter ? '#fffaf1' : '#4a4b41');
+		const labelCenter = isCenter ? new THREE.Vector2() : polygonCenter(cell);
+		label.position.set(labelCenter.x, labelCenter.y, 0.012);
+		label.rotation.z = labelAngle;
+		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
-		tile.add(label);
-		tile.position.set(x, y, 0.035);
-		face.add(tile);
+		face.add(label);
 	});
+}
+
+function getBottomEdgeAngle(polygon) {
+	let lowestMidpoint = Infinity;
+	let angle = 0;
+	polygon.forEach((start, index) => {
+		const end = polygon[(index + 1) % polygon.length];
+		const midpointY = (start.y + end.y) / 2;
+		if (midpointY < lowestMidpoint) {
+			lowestMidpoint = midpointY;
+			angle = Math.atan2(end.y - start.y, end.x - start.x);
+		}
+	});
+	if (angle > Math.PI / 2) angle -= Math.PI;
+	if (angle < -Math.PI / 2) angle += Math.PI;
+	return angle;
+}
+
+function createFaceCells(polygon, columns) {
+	if (polygon.length === 3) {
+		const cells = subdivideTriangle(polygon, columns);
+		const centerIndex = cells.reduce((bestIndex, cell, index) =>
+			polygonCenter(cell).lengthSq() < polygonCenter(cells[bestIndex]).lengthSq() ? index : bestIndex, 0);
+		return { cells, centerIndex };
+	}
+
+	if (polygon.length === 4) {
+		const minX = Math.min(...polygon.map((point) => point.x));
+		const maxX = Math.max(...polygon.map((point) => point.x));
+		const minY = Math.min(...polygon.map((point) => point.y));
+		const maxY = Math.max(...polygon.map((point) => point.y));
+		const cells = [];
+		for (let row = 0; row < columns; row++) {
+			for (let column = 0; column < columns; column++) {
+				const left = minX + (maxX - minX) * column / columns;
+				const right = minX + (maxX - minX) * (column + 1) / columns;
+				const bottom = minY + (maxY - minY) * row / columns;
+				const top = minY + (maxY - minY) * (row + 1) / columns;
+				cells.push([
+					new THREE.Vector2(left, bottom),
+					new THREE.Vector2(right, bottom),
+					new THREE.Vector2(right, top),
+					new THREE.Vector2(left, top)
+				]);
+			}
+		}
+		return { cells, centerIndex: Math.floor(cells.length / 2) };
+	}
+
+	if (polygon.length === 5 && columns === 3) {
+		const centerCellScale = 1 / 3;
+		const centerCell = polygon.map((point) => point.clone().multiplyScalar(centerCellScale));
+		const cells = [centerCell];
+		polygon.forEach((outerA, index) => {
+			const outerB = polygon[(index + 1) % polygon.length];
+			const innerA = outerA.clone().multiplyScalar(centerCellScale);
+			const innerB = outerB.clone().multiplyScalar(centerCellScale);
+			if (index < 3) {
+				const outerMidpoint = outerA.clone().add(outerB).multiplyScalar(0.5);
+				const innerMidpoint = innerA.clone().add(innerB).multiplyScalar(0.5);
+				cells.push(
+					[outerA, outerMidpoint, innerMidpoint, innerA],
+					[outerMidpoint, outerB, innerB, innerMidpoint]
+				);
+			} else {
+				cells.push([outerA, outerB, innerB, innerA]);
+			}
+		});
+		return { cells, centerIndex: 0 };
+	}
+
+	throw new Error(`Unsupported face with ${polygon.length} sides and ${columns} columns.`);
+}
+
+function subdivideTriangle(vertices, divisions) {
+	const [a, b, c] = vertices;
+	const pointAt = (i, j) => a.clone()
+		.multiplyScalar((divisions - i - j) / divisions)
+		.addScaledVector(b, i / divisions)
+		.addScaledVector(c, j / divisions);
+	const cells = [];
+	for (let i = 0; i < divisions; i++) {
+		for (let j = 0; i + j < divisions; j++) {
+			cells.push([pointAt(i, j), pointAt(i + 1, j), pointAt(i, j + 1)]);
+			if (i + j < divisions - 1) {
+				cells.push([pointAt(i + 1, j), pointAt(i + 1, j + 1), pointAt(i, j + 1)]);
+			}
+		}
+	}
+	return cells;
+}
+
+function polygonCenter(polygon) {
+	return polygon.reduce((center, point) => center.add(point), new THREE.Vector2())
+		.multiplyScalar(1 / polygon.length);
 }
 
 function makeTextSprite(text, width, fontSize, textColor) {
@@ -439,7 +680,7 @@ function onPointerMove(event) {
 	hoveredTile = nextHoveredTile ?? null;
 }
 
-function onCubeClick(event) {
+function onFigureClick(event) {
 	const rect = renderer.domElement.getBoundingClientRect();
 	pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
 	pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -478,7 +719,7 @@ function saveEditor() {
 function exportModel() {
 	const exporter = new GLTFExporter();
 	exporter.parse(
-		cubeRoot,
+		figureRoot,
 		(result) => {
 			if (!(result instanceof ArrayBuffer)) {
 				window.alert('The 3D model export did not produce a binary GLB file.');
@@ -488,7 +729,7 @@ function exportModel() {
 			const url = URL.createObjectURL(blob);
 			const link = document.createElement('a');
 			link.href = url;
-			link.download = 'mandalart-cube.glb';
+			link.download = `mandalart-${figureInfo().id}.glb`;
 			link.click();
 			URL.revokeObjectURL(url);
 		},
@@ -503,7 +744,7 @@ function exportModel() {
 function exportImage() {
 	renderer.render(scene, camera);
 	const link = document.createElement('a');
-	link.download = 'mandalart-cube.png';
+	link.download = `mandalart-${figureInfo().id}.png`;
 	link.href = renderer.domElement.toDataURL('image/png');
 	link.click();
 }
@@ -530,5 +771,116 @@ function onWindowResize() {
 function animate() {
 	requestAnimationFrame(animate);
 	controls.update();
+	updateRollAnimation(performance.now());
 	renderer.render(scene, camera);
+}
+
+function startRoll() {
+	if (!figureRoot) return;
+	rollAnimation = {
+		linearVelocity: new THREE.Vector3(
+			(Math.random() - 0.5) * 2.4,
+			7 + Math.random() * 3,
+			(Math.random() - 0.5) * 2.4
+		),
+		angularVelocity: new THREE.Vector3(
+			(Math.random() - 0.5) * 6,
+			(Math.random() - 0.5) * 6,
+			(Math.random() - 0.5) * 6
+		),
+		lastUpdate: performance.now(),
+		sleepTime: 0
+	};
+}
+
+function updateRollAnimation(now) {
+	if (!rollAnimation) return;
+	const elapsed = Math.max(0, Math.min((now - rollAnimation.lastUpdate) / 1000, 0.05));
+	rollAnimation.lastUpdate = now;
+	const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
+	const stepSize = elapsed / steps;
+	for (let step = 0; step < steps && rollAnimation; step++) {
+		stepFigurePhysics(stepSize);
+	}
+}
+
+function stepFigurePhysics(deltaTime) {
+	const state = rollAnimation;
+	const root = figureRoot;
+	state.linearVelocity.y -= GRAVITY * deltaTime;
+	root.position.addScaledVector(state.linearVelocity, deltaTime);
+
+	const angularSpeed = state.angularVelocity.length();
+	if (angularSpeed > 1e-8) {
+		const angularStep = new THREE.Quaternion().setFromAxisAngle(
+			state.angularVelocity.clone().multiplyScalar(1 / angularSpeed),
+			angularSpeed * deltaTime
+		);
+		root.quaternion.premultiply(angularStep).normalize();
+	}
+
+	const rotatedSupport = supportPoints.map((point) => point.clone().applyQuaternion(root.quaternion));
+	const lowestPointY = root.position.y + Math.min(...rotatedSupport.map((point) => point.y)) - FACE_SURFACE_OFFSET;
+	let inContact = lowestPointY <= GROUND_Y + 0.001;
+	if (inContact) {
+		if (lowestPointY < GROUND_Y) root.position.y += GROUND_Y - lowestPointY;
+		resolveGroundContact(rotatedSupport, lowestPointY, state, deltaTime);
+		const slidingDamping = Math.exp(-GROUND_SLIDING_DRAG * deltaTime);
+		state.linearVelocity.x *= slidingDamping;
+		state.linearVelocity.z *= slidingDamping;
+		state.angularVelocity.multiplyScalar(Math.exp(-GROUND_ROLLING_DRAG * deltaTime));
+	}
+
+	if (inContact && state.linearVelocity.length() < 0.5 && state.angularVelocity.length() < 0.7) {
+		state.sleepTime += deltaTime;
+		if (state.sleepTime >= 0.3) {
+			root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
+			state.linearVelocity.set(0, 0, 0);
+			state.angularVelocity.set(0, 0, 0);
+			rollAnimation = null;
+		}
+	} else {
+		state.sleepTime = 0;
+	}
+}
+
+function resolveGroundContact(rotatedSupport, lowestPointY, state, deltaTime) {
+	const contacts = rotatedSupport.filter((point) =>
+		figureRoot.position.y + point.y - FACE_SURFACE_OFFSET <= GROUND_Y + 0.02);
+	const contactOffset = contacts.reduce((sum, point) => sum.add(point), new THREE.Vector3())
+		.multiplyScalar(1 / contacts.length);
+	const normal = new THREE.Vector3(0, 1, 0);
+	const inertia = 0.4 * supportPoints.reduce((radius, point) => Math.max(radius, point.length()), 0) ** 2;
+	const inverseMass = 1;
+	const pointVelocity = state.linearVelocity.clone()
+		.add(new THREE.Vector3().crossVectors(state.angularVelocity, contactOffset));
+	const normalSpeed = pointVelocity.dot(normal);
+	const normalArm = new THREE.Vector3().crossVectors(contactOffset, normal);
+	const normalDenominator = inverseMass + normalArm.lengthSq() / inertia;
+	const isImpact = normalSpeed < -0.45;
+	const isSupported = lowestPointY <= GROUND_Y + 0.0001 && state.linearVelocity.y <= 0.05;
+	const normalImpulseMagnitude = normalSpeed < 0
+		? -(1 + (isImpact ? RESTITUTION : 0)) * normalSpeed / normalDenominator
+		: isSupported ? GRAVITY * deltaTime : 0;
+	if (normalImpulseMagnitude === 0) return;
+	const normalImpulse = normal.clone().multiplyScalar(normalImpulseMagnitude);
+	state.linearVelocity.addScaledVector(normalImpulse, inverseMass);
+	state.angularVelocity.add(
+		new THREE.Vector3().crossVectors(contactOffset, normalImpulse).multiplyScalar(1 / inertia)
+	);
+
+	const contactVelocity = state.linearVelocity.clone()
+		.add(new THREE.Vector3().crossVectors(state.angularVelocity, contactOffset));
+	const tangent = contactVelocity.sub(normal.clone().multiplyScalar(contactVelocity.dot(normal)));
+	const tangentSpeed = tangent.length();
+	if (tangentSpeed < 1e-8) return;
+	tangent.multiplyScalar(-1 / tangentSpeed);
+	const tangentArm = new THREE.Vector3().crossVectors(contactOffset, tangent);
+	const tangentDenominator = inverseMass + tangentArm.lengthSq() / inertia;
+	const frictionMagnitude = Math.min(tangentSpeed / tangentDenominator, GROUND_FRICTION * normalImpulseMagnitude);
+	const frictionImpulse = tangent.multiplyScalar(frictionMagnitude);
+	state.linearVelocity.addScaledVector(frictionImpulse, inverseMass);
+	state.angularVelocity.add(
+		new THREE.Vector3().crossVectors(contactOffset, frictionImpulse).multiplyScalar(1 / inertia)
+	);
 }

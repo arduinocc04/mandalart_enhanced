@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-		<title>Mandalart Cube</title>
+		<title>Mandalart Figures</title>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<style>
@@ -55,6 +55,17 @@
 			.palette-control {
 				margin: -7px 0 18px; padding: 12px 13px;
 				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+			}
+			.figure-control {
+				margin: 0 0 10px; padding: 12px 13px;
+				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+			}
+			.figure-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+			.figure-head label { color: #56584f; font-size: 12px; font-weight: 700; }
+			#figure-picker {
+				max-width: 150px; border: 1px solid #e8dfd0; border-radius: 7px;
+				background: #fbf9f3; color: var(--ink); padding: 6px 26px 6px 9px;
+				font-size: 12px; cursor: pointer;
 			}
 			.palette-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 			.palette-head label { color: #56584f; font-size: 12px; font-weight: 700; }
@@ -177,19 +188,26 @@
 		<div id="app">
 			<aside id="hierarchy">
 				<p class="eyebrow">Make room for what matters</p>
-				<h1>Mandalart Cube</h1>
+				<h1>Mandalart Figures</h1>
 				<p class="panel-intro">Shape your bigger picture, one thoughtful step at a time.</p>
 				<div class="toolbar">
+					<button id="roll-figure" type="button" aria-label="Roll the selected figure like a die">Roll figure</button>
 					<button id="export-model" type="button">Export 3D Model</button>
 					<button id="export-image" type="button">Image</button>
 				</div>
-				<section class="palette-control" aria-label="Cube color palette">
+				<section class="figure-control" aria-label="3D figure">
+					<div class="figure-head">
+						<label for="figure-picker">3D figure</label>
+						<select id="figure-picker"></select>
+					</div>
+				</section>
+				<section class="palette-control" aria-label="Figure color palette">
 					<div class="palette-head">
-						<label for="palette-picker">Cube palette</label>
+						<label for="palette-picker">Figure palette</label>
 						<select id="palette-picker"></select>
 					</div>
 					<div id="palette-swatches"></div>
-					<p class="palette-caption">6 goal colors · 1 shared action color</p>
+					<p id="palette-caption" class="palette-caption">6 face colors · 1 shared action color</p>
 				</section>
 				<div id="hierarchy-content"></div>
 			</aside>
