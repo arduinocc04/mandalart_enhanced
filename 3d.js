@@ -374,7 +374,7 @@ function collectFaces(geometry) {
 
 function createFace(faceData, faceIndex) {
 	const face = new THREE.Group();
-	face.position.copy(faceData.center).addScaledVector(faceData.normal, 0.045);
+	face.position.copy(faceData.center).addScaledVector(faceData.normal, 0.002);
 	face.quaternion.copy(faceData.rotation);
 	figureRoot.add(face);
 	const polygon = faceData.polygon;
@@ -403,7 +403,7 @@ function createFace(faceData, faceIndex) {
 		for (let index = 0; index < cell.length; index++) {
 			const current = cell[index];
 			const next = cell[(index + 1) % cell.length];
-			vertices.push(center.x, center.y, 0.035, current.x, current.y, 0.035, next.x, next.y, 0.035);
+			vertices.push(center.x, center.y, 0.004, current.x, current.y, 0.004, next.x, next.y, 0.004);
 		}
 		shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
 		shape.computeVertexNormals();
@@ -416,7 +416,7 @@ function createFace(faceData, faceIndex) {
 		face.add(mesh);
 		tileObjects.push(mesh);
 
-		const borderPoints = cell.map((point) => new THREE.Vector3(point.x, point.y, 0.052));
+		const borderPoints = cell.map((point) => new THREE.Vector3(point.x, point.y, 0.008));
 		borderPoints.push(borderPoints[0]);
 		face.add(new THREE.Line(
 			new THREE.BufferGeometry().setFromPoints(borderPoints),
@@ -426,7 +426,7 @@ function createFace(faceData, faceIndex) {
 		const labelFontSize = columns >= 3 ? 50 : 42;
 		const label = makeTextSprite(text, 300, labelFontSize, isCenter ? '#fffaf1' : '#4a4b41');
 		const labelCenter = isCenter ? new THREE.Vector2() : polygonCenter(cell);
-		label.position.set(labelCenter.x, labelCenter.y, 0.07);
+		label.position.set(labelCenter.x, labelCenter.y, 0.012);
 		label.rotation.z = labelAngle;
 		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
