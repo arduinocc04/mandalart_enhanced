@@ -36,6 +36,7 @@ let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
 const tileObjects = [];
+const textFaces = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
 const breadcrumb = document.querySelector('#breadcrumb');
@@ -317,6 +318,7 @@ function renderFigure() {
 		disposeObject(figureRoot);
 	}
 	tileObjects.length = 0;
+	textFaces.length = 0;
 	hoveredTile = null;
 	figureRoot = new THREE.Group();
 	scene.add(figureRoot);
@@ -379,6 +381,8 @@ function createFace(faceData, faceIndex) {
 	figureRoot.add(face);
 	const polygon = faceData.polygon;
 	const labelAngle = getBottomEdgeAngle(polygon);
+	const labels = [];
+	textFaces.push({ face, labels, labelAngle });
 	const { columns } = figureInfo();
 	const bounds = polygon.reduce((result, point) => ({
 		minX: Math.min(result.minX, point.x),
@@ -431,6 +435,7 @@ function createFace(faceData, faceIndex) {
 		const labelWidth = Math.min(cellWidth, cellHeight) * labelScale;
 		label.scale.set(labelWidth, labelWidth * label.userData.aspectRatio, 1);
 		face.add(label);
+		labels.push(label);
 	});
 }
 
@@ -729,5 +734,24 @@ function onWindowResize() {
 function animate() {
 	requestAnimationFrame(animate);
 	controls.update();
+	keepFaceTextUpright();
 	renderer.render(scene, camera);
+}
+
+function keepFaceTextUpright() {
+	const screenUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+	textFaces.forEach(({ face, labels, labelAngle }) => {
+		const faceRotation = face.getWorldQuaternion(new THREE.Quaternion());
+		const faceNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(faceRotation);
+		const localUp = screenUp.clone()
+			.addScaledVector(faceNormal, -screenUp.dot(faceNormal))
+			.applyQuaternion(faceRotation.invert());
+		if (localUp.lengthSq() < 1e-8) return;
+
+		const labelUp = new THREE.Vector2(-Math.sin(labelAngle), Math.cos(labelAngle));
+		const angle = labelAngle + (localUp.x * labelUp.x + localUp.y * labelUp.y < 0 ? Math.PI : 0);
+		labels.forEach((label) => {
+			label.rotation.z = angle;
+		});
+	});
 }
