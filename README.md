@@ -12,6 +12,8 @@ This project extends the traditional 2D Mandal-Art goal chart into an interactiv
 
 Edit the main goal, subgoals, and actions in the panel. Click **Roll figure** to roll the 3D figure like a die, then work on the goal or action on its top-facing side.
 
+Click **Share plan** to copy a link containing the current main goal, figure, subgoals, and actions. Opening the link loads that plan, even if the recipient has a different plan saved in their browser.
+
 ### Examples
 
 - **Pick a task for today:** Write down things you need to do, roll the figure, and do the task on the top-facing side.
