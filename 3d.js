@@ -102,12 +102,12 @@ function init() {
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	const controlsToggle = document.querySelector('#controls-toggle');
-	const controlsContent = document.querySelector('#controls-content');
+	const controlsPanel = document.querySelector('#controls-panel');
 	controlsToggle.addEventListener('click', () => {
 		const isExpanded = controlsToggle.getAttribute('aria-expanded') === 'true';
 		controlsToggle.setAttribute('aria-expanded', String(!isExpanded));
 		controlsToggle.textContent = isExpanded ? 'Show 3D tools' : 'Hide 3D tools';
-		controlsContent.hidden = isExpanded;
+		controlsPanel.hidden = isExpanded;
 	});
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);

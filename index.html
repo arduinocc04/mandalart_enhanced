@@ -197,28 +197,26 @@
 			<main id="stage">
 				<div id="right-controls">
 					<button id="roll-figure" type="button" aria-label="Roll the selected figure like a die">Roll figure</button>
-					<section id="controls-panel" aria-label="3D figure controls">
-						<button id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-content">Show 3D tools</button>
-						<div id="controls-content" hidden>
-							<div class="controls-actions">
-								<button id="export-model" type="button">Export 3D Model</button>
-								<button id="export-image" type="button">Export Image</button>
-							</div>
-							<section class="figure-control" aria-label="3D figure">
-								<div class="figure-head">
-									<label for="figure-picker">3D figure</label>
-									<select id="figure-picker"></select>
-								</div>
-							</section>
-							<section class="palette-control" aria-label="Figure color palette">
-								<div class="palette-head">
-									<label for="palette-picker">Figure palette</label>
-									<select id="palette-picker"></select>
-								</div>
-								<div id="palette-swatches"></div>
-								<p id="palette-caption" class="palette-caption">6 face colors · 1 shared action color</p>
-							</section>
+					<button id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-panel">Show 3D tools</button>
+					<section id="controls-panel" aria-label="3D figure controls" hidden>
+						<div class="controls-actions">
+							<button id="export-model" type="button">Export 3D Model</button>
+							<button id="export-image" type="button">Export Image</button>
 						</div>
+						<section class="figure-control" aria-label="3D figure">
+							<div class="figure-head">
+								<label for="figure-picker">3D figure</label>
+								<select id="figure-picker"></select>
+							</div>
+						</section>
+						<section class="palette-control" aria-label="Figure color palette">
+							<div class="palette-head">
+								<label for="palette-picker">Figure palette</label>
+								<select id="palette-picker"></select>
+							</div>
+							<div id="palette-swatches"></div>
+							<p id="palette-caption" class="palette-caption">6 face colors · 1 shared action color</p>
+						</section>
 					</section>
 				</div>
 			</main>
