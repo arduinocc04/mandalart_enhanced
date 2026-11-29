@@ -191,17 +191,20 @@ function loadSharedProject() {
 		const base64 = token.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(token.length / 4) * 4, '=');
 		const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 		const value = JSON.parse(new TextDecoder().decode(bytes));
-		if (!value || typeof value.main !== 'string' || !Array.isArray(value.goals)) {
+		const hasFigureGoals = value?.figureGoals && typeof value.figureGoals === 'object' && !Array.isArray(value.figureGoals);
+		if (!value || typeof value.main !== 'string' || (!Array.isArray(value.goals) && !hasFigureGoals)) {
 			throw new Error('The shared plan has an invalid format.');
 		}
 		if (!figures.some((figure) => figure.id === value.figureId)) {
 			throw new Error('The shared plan uses an unsupported figure.');
 		}
+		const figureGoals = normalizeFigureGoals(value.figureGoals, value.figureId, value.goals);
 		return {
 			...structuredClone(defaultProject),
 			main: value.main,
 			figureId: value.figureId,
-			goals: normalizeGoals(value.goals, value.figureId)
+			goals: figureGoals[value.figureId],
+			figureGoals
 		};
 	} catch (error) {
 		console.warn('Could not load the shared plan from the URL.', error);
@@ -213,7 +216,7 @@ async function sharePlan() {
 	const value = JSON.stringify({
 		main: project.main,
 		figureId: project.figureId,
-		goals: project.goals
+		figureGoals: normalizeFigureGoals(project.figureGoals, project.figureId, project.goals)
 	});
 	const bytes = new TextEncoder().encode(value);
 	const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
@@ -254,6 +257,16 @@ function normalizeGoals(goals, figureId) {
 					: `Action ${actionIndex + 1}`)
 		};
 	});
+}
+
+function normalizeFigureGoals(figureGoals, activeFigureId, activeGoals) {
+	return Object.fromEntries(figures.map((figure) => [
+		figure.id,
+		normalizeGoals(
+			figureGoals?.[figure.id] ?? (figure.id === activeFigureId ? activeGoals : undefined),
+			figure.id
+		)
+	]));
 }
 
 function changeFigure(figureId) {
