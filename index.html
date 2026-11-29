@@ -32,33 +32,39 @@
 				background: var(--panel); border-right: 1px solid var(--line);
 				padding: 34px 25px 88px; box-shadow: 8px 0 32px rgba(58, 47, 31, .035);
 			}
-			.eyebrow {
-				margin: 0 0 8px; color: var(--accent); font-size: 10px;
-				font-weight: 750; letter-spacing: .18em; text-transform: uppercase;
+			#right-controls {
+				position: absolute; z-index: 20; top: 20px; right: 20px;
+				display: grid; justify-items: end; gap: 9px;
 			}
-			#hierarchy h1 {
-				margin: 0; color: var(--ink);
-				font-size: 29px; font-weight: 500; letter-spacing: -.035em;
-			}
-			.panel-intro { margin: 8px 0 23px; color: var(--muted); font-size: 13px; line-height: 1.55; }
-			.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
-			.toolbar button {
+			#roll-figure, #controls-toggle {
 				min-height: 38px; border: 1px solid var(--line); border-radius: 9px;
 				background: #fffefa; color: #4a4b43; padding: 8px 12px;
 				font-size: 12px; font-weight: 650; cursor: pointer;
 				transition: background .18s ease, border-color .18s ease, transform .18s ease;
 			}
-			.toolbar button:first-child { border-color: var(--accent); background: var(--accent); color: #fffaf3; }
-			.toolbar button:hover { border-color: #c9b9a2; background: #f4eee3; }
-			.toolbar button:first-child:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
-			.toolbar button:active { transform: translateY(1px); }
+			#roll-figure { border-color: var(--accent); background: var(--accent); color: #fffaf3; }
+			#roll-figure:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
+			#controls-toggle:hover { border-color: #c9b9a2; background: #f4eee3; }
+			#roll-figure:active, #controls-toggle:active { transform: translateY(1px); }
+			#controls-panel {
+				width: min(290px, calc(100vw - 32px)); padding: 13px;
+				border: 1px solid var(--line); border-radius: 12px;
+				background: var(--panel); box-shadow: 0 10px 32px rgba(58, 47, 31, .13);
+			}
+			.controls-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+			.controls-actions button {
+				min-height: 36px; border: 1px solid var(--line); border-radius: 8px;
+				background: #fffefa; color: #4a4b43; padding: 7px 10px;
+				font-size: 11px; font-weight: 650; cursor: pointer;
+			}
+			.controls-actions button:hover { border-color: #c9b9a2; background: #f4eee3; }
 			.palette-control {
-				margin: -7px 0 18px; padding: 12px 13px;
-				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+				margin: 10px 0 0; padding: 12px 0 0;
+				border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent;
 			}
 			.figure-control {
-				margin: 0 0 10px; padding: 12px 13px;
-				border: 1px solid var(--line); border-radius: 10px; background: #fffefa;
+				margin: 0; padding: 12px 0 0;
+				border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent;
 			}
 			.figure-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 			.figure-head label { color: #56584f; font-size: 12px; font-weight: 700; }
@@ -176,10 +182,9 @@
 			@media (max-width: 640px) {
 				#app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 42vh) minmax(0, 1fr); }
 				#hierarchy { grid-row: 1; padding: 20px 18px 18px; border-right: 0; border-bottom: 1px solid var(--line); }
-				#hierarchy h1 { font-size: 25px; }
-				.panel-intro { margin: 5px 0 14px; }
-				.toolbar { margin-bottom: 14px; }
 				#stage { grid-row: 2; }
+				#right-controls { top: 12px; right: 12px; }
+				#controls-panel { width: min(280px, calc(100vw - 24px)); }
 				#breadcrumb { left: 50%; bottom: 12px; max-width: calc(100vw - 32px); }
 			}
 		</style>
@@ -187,31 +192,36 @@
 	<body>
 		<div id="app">
 			<aside id="hierarchy">
-				<p class="eyebrow">Make room for what matters</p>
-				<h1>Mandalart Figures</h1>
-				<p class="panel-intro">Shape your bigger picture, one thoughtful step at a time.</p>
-				<div class="toolbar">
-					<button id="roll-figure" type="button" aria-label="Roll the selected figure like a die">Roll figure</button>
-					<button id="export-model" type="button">Export 3D Model</button>
-					<button id="export-image" type="button">Image</button>
-				</div>
-				<section class="figure-control" aria-label="3D figure">
-					<div class="figure-head">
-						<label for="figure-picker">3D figure</label>
-						<select id="figure-picker"></select>
-					</div>
-				</section>
-				<section class="palette-control" aria-label="Figure color palette">
-					<div class="palette-head">
-						<label for="palette-picker">Figure palette</label>
-						<select id="palette-picker"></select>
-					</div>
-					<div id="palette-swatches"></div>
-					<p id="palette-caption" class="palette-caption">6 face colors · 1 shared action color</p>
-				</section>
 				<div id="hierarchy-content"></div>
 			</aside>
-			<main id="stage"></main>
+			<main id="stage">
+				<div id="right-controls">
+					<button id="roll-figure" type="button" aria-label="Roll the selected figure like a die">Roll figure</button>
+					<section id="controls-panel" aria-label="3D figure controls">
+						<button id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-content">Show 3D tools</button>
+						<div id="controls-content" hidden>
+							<div class="controls-actions">
+								<button id="export-model" type="button">Export 3D Model</button>
+								<button id="export-image" type="button">Export Image</button>
+							</div>
+							<section class="figure-control" aria-label="3D figure">
+								<div class="figure-head">
+									<label for="figure-picker">3D figure</label>
+									<select id="figure-picker"></select>
+								</div>
+							</section>
+							<section class="palette-control" aria-label="Figure color palette">
+								<div class="palette-head">
+									<label for="palette-picker">Figure palette</label>
+									<select id="palette-picker"></select>
+								</div>
+								<div id="palette-swatches"></div>
+								<p id="palette-caption" class="palette-caption">6 face colors · 1 shared action color</p>
+							</section>
+						</div>
+					</section>
+				</div>
+			</main>
 		</div>
 		<div id="breadcrumb">Main goal</div>
 		<div id="hint">Drag to rotate · Scroll to zoom · Click text to edit</div>
