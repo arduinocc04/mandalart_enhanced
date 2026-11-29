@@ -2,7 +2,7 @@
 
 A 3D Mandal-Art planner for organizing a big goal into smaller goals and actions.
 
-This is a fully vibe-coded project.
+**This is a fully vibe-coded project.**
 
 ## About the 3D extension
 
