@@ -10,6 +10,7 @@ const RESTITUTION = 0.12;
 const GROUND_FRICTION = 0.82;
 const GROUND_SLIDING_DRAG = 1.8;
 const GROUND_ROLLING_DRAG = 2.4;
+const CAMERA_FRAME_MARGIN = 0.82;
 const figures = [
 	{ id: 'tetrahedron', name: 'Tetrahedron', faces: 4, columns: 2, Geometry: THREE.TetrahedronGeometry },
 	{ id: 'cube', name: 'Cube', faces: 6, columns: 3, Geometry: THREE.BoxGeometry },
@@ -43,6 +44,10 @@ let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
 let rollAnimation = null;
+let cameraPanTarget = null;
+let cameraBaseDistance = null;
+let cameraZoomActive = false;
+let previousAnimationTime = performance.now();
 let supportPoints = [];
 const tileObjects = [];
 let hoveredTile = null;
@@ -83,7 +88,7 @@ function init() {
 	controls.enableDamping = true;
 	controls.dampingFactor = 0.055;
 	controls.minDistance = 10;
-	controls.maxDistance = 50;
+	controls.maxDistance = 200;
 	controls.target.set(0, 0, 0);
 
 	raycaster = new THREE.Raycaster();
@@ -329,7 +334,7 @@ function updateText(kind, goalIndex, actionIndex, text) {
 }
 
 function renderFigure() {
-	const previousRootY = figureRoot?.position.y ?? 0;
+	cameraPanTarget = null;
 	if (figureRoot) {
 		scene.remove(figureRoot);
 		disposeObject(figureRoot);
@@ -349,9 +354,7 @@ function renderFigure() {
 	const faces = collectFaces(geometry);
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
 	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
-	const verticalShift = figureRoot.position.y - previousRootY;
-	controls.target.y += verticalShift;
-	camera.position.y += verticalShift;
+	centerCameraOnFigure();
 }
 
 function collectSupportPoints(geometry) {
@@ -770,27 +773,95 @@ function onWindowResize() {
 
 function animate() {
 	requestAnimationFrame(animate);
+	const now = performance.now();
+	const frameDelta = Math.min((now - previousAnimationTime) / 1000, 0.05);
+	previousAnimationTime = now;
 	controls.update();
-	updateRollAnimation(performance.now());
+	updateRollAnimation(now);
+	updateCameraPan(frameDelta);
+	updateCameraZoom(frameDelta);
 	renderer.render(scene, camera);
 }
 
 function startRoll() {
 	if (!figureRoot) return;
+	cameraPanTarget = null;
+	cameraBaseDistance = camera.position.distanceTo(controls.target);
+	cameraZoomActive = true;
 	rollAnimation = {
 		linearVelocity: new THREE.Vector3(
-			(Math.random() - 0.5) * 2.4,
-			7 + Math.random() * 3,
-			(Math.random() - 0.5) * 2.4
+			(Math.random() - 0.5) * 9,
+			11 + Math.random() * 4,
+			(Math.random() - 0.5) * 9
 		),
 		angularVelocity: new THREE.Vector3(
-			(Math.random() - 0.5) * 6,
-			(Math.random() - 0.5) * 6,
-			(Math.random() - 0.5) * 6
+			(Math.random() - 0.5) * 18,
+			(Math.random() - 0.5) * 18,
+			(Math.random() - 0.5) * 18
 		),
 		lastUpdate: performance.now(),
 		sleepTime: 0
 	};
+}
+
+function centerCameraOnFigure() {
+	const movement = figureRoot.position.clone().sub(controls.target);
+	camera.position.add(movement);
+	controls.target.copy(figureRoot.position);
+	controls.update();
+	cameraBaseDistance = camera.position.distanceTo(controls.target);
+	cameraZoomActive = true;
+}
+
+function updateCameraPan(deltaTime) {
+	if (!cameraPanTarget) return;
+	const remaining = cameraPanTarget.clone().sub(controls.target);
+	if (remaining.length() < 0.01) {
+		camera.position.add(remaining);
+		controls.target.copy(cameraPanTarget);
+		cameraPanTarget = null;
+		return;
+	}
+
+	const movement = remaining.multiplyScalar(1 - Math.exp(-4 * deltaTime));
+	camera.position.add(movement);
+	controls.target.add(movement);
+}
+
+function getRequiredCameraDistance() {
+	const viewDirection = camera.getWorldDirection(new THREE.Vector3());
+	const viewRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+	const viewUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+	const offset = figureRoot.position.clone().sub(controls.target);
+	const depthOffset = offset.dot(viewDirection);
+	const radius = supportPoints.reduce((maxRadius, point) => Math.max(maxRadius, point.length()), 0) * 1.12 + 0.25;
+	const verticalHalfAngle = THREE.MathUtils.degToRad(camera.fov / 2);
+	const verticalRoom = Math.tan(verticalHalfAngle) * CAMERA_FRAME_MARGIN;
+	const horizontalRoom = verticalRoom * camera.aspect;
+	const requiredVerticalDistance = (Math.abs(offset.dot(viewUp)) + radius) / verticalRoom - depthOffset;
+	const requiredHorizontalDistance = (Math.abs(offset.dot(viewRight)) + radius) / horizontalRoom - depthOffset;
+	return Math.max(controls.minDistance, requiredVerticalDistance, requiredHorizontalDistance);
+}
+
+function updateCameraZoom(deltaTime) {
+	if (!figureRoot || cameraBaseDistance === null) return;
+	if (!rollAnimation && !cameraPanTarget && !cameraZoomActive) return;
+
+	const desiredDistance = Math.min(
+		controls.maxDistance,
+		Math.max(cameraBaseDistance, getRequiredCameraDistance())
+	);
+	const currentDistance = camera.position.distanceTo(controls.target);
+	const difference = desiredDistance - currentDistance;
+	if (Math.abs(difference) < 0.02) {
+		cameraZoomActive = false;
+		return;
+	}
+
+	cameraZoomActive = true;
+	const nextDistance = currentDistance + difference * (1 - Math.exp(-5 * deltaTime));
+	const cameraOffset = camera.position.clone().sub(controls.target).setLength(nextDistance);
+	camera.position.copy(controls.target).add(cameraOffset);
 }
 
 function updateRollAnimation(now) {
@@ -838,6 +909,7 @@ function stepFigurePhysics(deltaTime) {
 			state.linearVelocity.set(0, 0, 0);
 			state.angularVelocity.set(0, 0, 0);
 			rollAnimation = null;
+			cameraPanTarget = root.position.clone();
 		}
 	} else {
 		state.sleepTime = 0;
