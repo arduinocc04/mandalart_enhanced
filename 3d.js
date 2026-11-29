@@ -50,6 +50,7 @@ let cameraZoomActive = false;
 let previousAnimationTime = performance.now();
 let supportPoints = [];
 let figureFaceNormals = [];
+let pointerDown = null;
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -109,6 +110,8 @@ function init() {
 	pointer = new THREE.Vector2();
 
 	renderer.domElement.addEventListener('pointermove', onPointerMove);
+	renderer.domElement.addEventListener('pointerdown', onFigurePointerDown);
+	renderer.domElement.addEventListener('pointercancel', onFigurePointerCancel);
 	renderer.domElement.addEventListener('click', onFigureClick);
 	window.addEventListener('resize', onWindowResize);
 
@@ -808,14 +811,40 @@ function onPointerMove(event) {
 }
 
 function onFigureClick(event) {
-	const rect = renderer.domElement.getBoundingClientRect();
-	pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-	pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-	raycaster.setFromCamera(pointer, camera);
-	const hit = raycaster.intersectObjects(tileObjects, false)[0];
-	if (!hit) return;
-	const editable = hit.object.userData.editable;
+	const start = pointerDown;
+	pointerDown = null;
+	if (!start || start.pointerId !== event.pointerId) return;
+	if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+
+	const tile = getTileAtPointer(event.clientX, event.clientY);
+	if (!tile || tile !== start.tile) return;
+	const editable = tile.userData.editable;
 	if (editable) openEditor(editable);
+}
+
+function onFigurePointerDown(event) {
+	if (event.button !== 0) {
+		pointerDown = null;
+		return;
+	}
+	pointerDown = {
+		pointerId: event.pointerId,
+		x: event.clientX,
+		y: event.clientY,
+		tile: getTileAtPointer(event.clientX, event.clientY)
+	};
+}
+
+function onFigurePointerCancel(event) {
+	if (pointerDown?.pointerId === event.pointerId) pointerDown = null;
+}
+
+function getTileAtPointer(clientX, clientY) {
+	const rect = renderer.domElement.getBoundingClientRect();
+	pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+	pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+	raycaster.setFromCamera(pointer, camera);
+	return raycaster.intersectObjects(tileObjects, false)[0]?.object ?? null;
 }
 
 function openEditor(editable) {
