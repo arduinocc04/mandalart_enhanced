@@ -41,7 +41,7 @@ const palettes = [
 
 let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
-let figureRoot;
+let figureRoot, figureShadow;
 let editing = null;
 let rollAnimation = null;
 let cameraPanTarget = null;
@@ -75,6 +75,19 @@ function init() {
 	ground.rotation.x = -Math.PI / 2;
 	ground.position.y = GROUND_Y;
 	scene.add(ground);
+	figureShadow = new THREE.Mesh(
+		new THREE.PlaneGeometry(1, 1),
+		new THREE.MeshBasicMaterial({
+			map: createShadowTexture(),
+			transparent: true,
+			depthWrite: false,
+			toneMapped: false
+		})
+	);
+	figureShadow.rotation.x = -Math.PI / 2;
+	figureShadow.position.y = GROUND_Y + 0.003;
+	figureShadow.renderOrder = 1;
+	scene.add(figureShadow);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -362,7 +375,39 @@ function renderFigure() {
 	const faces = collectFaces(geometry);
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
 	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
+	updateFigureShadow();
 	centerCameraOnFigure();
+}
+
+function createShadowTexture() {
+	const canvas = document.createElement('canvas');
+	canvas.width = 128;
+	canvas.height = 128;
+	const context = canvas.getContext('2d');
+	const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
+	gradient.addColorStop(0, 'rgba(40, 35, 27, 0.38)');
+	gradient.addColorStop(0.55, 'rgba(40, 35, 27, 0.2)');
+	gradient.addColorStop(1, 'rgba(40, 35, 27, 0)');
+	context.fillStyle = gradient;
+	context.fillRect(0, 0, canvas.width, canvas.height);
+
+	const texture = new THREE.CanvasTexture(canvas);
+	texture.colorSpace = THREE.SRGBColorSpace;
+	return texture;
+}
+
+function updateFigureShadow() {
+	if (!figureRoot || !figureShadow) return;
+	const lowestPoint = Math.min(...supportPoints.map((point) =>
+		point.clone().applyQuaternion(figureRoot.quaternion).y));
+	const height = Math.max(0,
+		figureRoot.position.y + lowestPoint - FACE_SURFACE_OFFSET - GROUND_Y);
+	const diameter = 10 + Math.min(height, 30) * 0.45;
+
+	figureShadow.position.x = figureRoot.position.x;
+	figureShadow.position.z = figureRoot.position.z;
+	figureShadow.scale.set(diameter, diameter, 1);
+	figureShadow.material.opacity = 0.9 * Math.exp(-height / 22);
 }
 
 function collectSupportPoints(geometry) {
@@ -786,6 +831,7 @@ function animate() {
 	previousAnimationTime = now;
 	controls.update();
 	updateRollAnimation(now);
+	updateFigureShadow();
 	updateCameraPan(frameDelta);
 	updateCameraZoom(frameDelta);
 	renderer.render(scene, camera);
