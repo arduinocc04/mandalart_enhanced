@@ -49,6 +49,7 @@ let cameraBaseDistance = null;
 let cameraZoomActive = false;
 let previousAnimationTime = performance.now();
 let supportPoints = [];
+let figureFaceNormals = [];
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -373,6 +374,7 @@ function renderFigure() {
 	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
 	figureRoot.add(solid);
 	const faces = collectFaces(geometry);
+	figureFaceNormals = faces.map((face) => face.normal.clone());
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
 	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
 	updateFigureShadow();
@@ -426,6 +428,16 @@ function getRestHeight(rotation) {
 		lowestPoint = Math.min(lowestPoint, point.clone().applyQuaternion(rotation).y);
 	});
 	return -lowestPoint;
+}
+
+function getNearestFaceDownOrientation(rotation) {
+	const down = new THREE.Vector3(0, -1, 0);
+	const faceNormal = figureFaceNormals.reduce((nearest, normal) => {
+		const worldNormal = normal.clone().applyQuaternion(rotation);
+		return worldNormal.y < nearest.y ? worldNormal : nearest;
+	}, new THREE.Vector3(0, 1, 0));
+	const correction = new THREE.Quaternion().setFromUnitVectors(faceNormal, down);
+	return correction.multiply(rotation.clone()).normalize();
 }
 
 function collectFaces(geometry) {
@@ -932,6 +944,20 @@ function updateRollAnimation(now) {
 function stepFigurePhysics(deltaTime) {
 	const state = rollAnimation;
 	const root = figureRoot;
+	if (state.settling) {
+		const settle = state.settling;
+		settle.elapsed += deltaTime;
+		const progress = Math.min(settle.elapsed / settle.duration, 1);
+		const easedProgress = progress * progress * (3 - 2 * progress);
+		root.quaternion.copy(settle.from).slerp(settle.to, easedProgress);
+		root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
+		if (progress === 1) {
+			rollAnimation = null;
+			cameraPanTarget = root.position.clone();
+		}
+		return;
+	}
+
 	state.linearVelocity.y -= GRAVITY * deltaTime;
 	root.position.addScaledVector(state.linearVelocity, deltaTime);
 
@@ -959,6 +985,19 @@ function stepFigurePhysics(deltaTime) {
 	if (inContact && state.linearVelocity.length() < 0.5 && state.angularVelocity.length() < 0.7) {
 		state.sleepTime += deltaTime;
 		if (state.sleepTime >= 0.3) {
+			const contactCount = rotatedSupport.filter((point) =>
+				root.position.y + point.y - FACE_SURFACE_OFFSET <= GROUND_Y + 0.02).length;
+			if (project.figureId === 'tetrahedron' && contactCount < 3) {
+				state.settling = {
+					from: root.quaternion.clone(),
+					to: getNearestFaceDownOrientation(root.quaternion),
+					elapsed: 0,
+					duration: 0.24
+				};
+				state.linearVelocity.set(0, 0, 0);
+				state.angularVelocity.set(0, 0, 0);
+				return;
+			}
 			root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
 			state.linearVelocity.set(0, 0, 0);
 			state.angularVelocity.set(0, 0, 0);
