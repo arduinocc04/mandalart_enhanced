@@ -43,6 +43,8 @@ let camera, scene, renderer, controls, raycaster, pointer;
 let figureRoot;
 let editing = null;
 let rollAnimation = null;
+let cameraPanTarget = null;
+let previousAnimationTime = performance.now();
 let supportPoints = [];
 const tileObjects = [];
 let hoveredTile = null;
@@ -330,6 +332,7 @@ function updateText(kind, goalIndex, actionIndex, text) {
 
 function renderFigure() {
 	const previousRootY = figureRoot?.position.y ?? 0;
+	cameraPanTarget = null;
 	if (figureRoot) {
 		scene.remove(figureRoot);
 		disposeObject(figureRoot);
@@ -770,27 +773,47 @@ function onWindowResize() {
 
 function animate() {
 	requestAnimationFrame(animate);
+	const now = performance.now();
+	const frameDelta = Math.min((now - previousAnimationTime) / 1000, 0.05);
+	previousAnimationTime = now;
 	controls.update();
-	updateRollAnimation(performance.now());
+	updateRollAnimation(now);
+	updateCameraPan(frameDelta);
 	renderer.render(scene, camera);
 }
 
 function startRoll() {
 	if (!figureRoot) return;
+	cameraPanTarget = null;
 	rollAnimation = {
 		linearVelocity: new THREE.Vector3(
-			(Math.random() - 0.5) * 2.4,
-			7 + Math.random() * 3,
-			(Math.random() - 0.5) * 2.4
+			(Math.random() - 0.5) * 9,
+			11 + Math.random() * 4,
+			(Math.random() - 0.5) * 9
 		),
 		angularVelocity: new THREE.Vector3(
-			(Math.random() - 0.5) * 6,
-			(Math.random() - 0.5) * 6,
-			(Math.random() - 0.5) * 6
+			(Math.random() - 0.5) * 18,
+			(Math.random() - 0.5) * 18,
+			(Math.random() - 0.5) * 18
 		),
 		lastUpdate: performance.now(),
 		sleepTime: 0
 	};
+}
+
+function updateCameraPan(deltaTime) {
+	if (!cameraPanTarget) return;
+	const remaining = cameraPanTarget.clone().sub(controls.target);
+	if (remaining.length() < 0.01) {
+		camera.position.add(remaining);
+		controls.target.copy(cameraPanTarget);
+		cameraPanTarget = null;
+		return;
+	}
+
+	const movement = remaining.multiplyScalar(1 - Math.exp(-4 * deltaTime));
+	camera.position.add(movement);
+	controls.target.add(movement);
 }
 
 function updateRollAnimation(now) {
@@ -838,6 +861,7 @@ function stepFigurePhysics(deltaTime) {
 			state.linearVelocity.set(0, 0, 0);
 			state.angularVelocity.set(0, 0, 0);
 			rollAnimation = null;
+			cameraPanTarget = root.position.clone();
 		}
 	} else {
 		state.sleepTime = 0;
