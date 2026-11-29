@@ -36,7 +36,7 @@
 				position: absolute; z-index: 20; top: 20px; right: 20px;
 				display: grid; justify-items: end; gap: 9px;
 			}
-			#roll-figure, #controls-toggle {
+			#roll-figure, #controls-toggle, #share-plan {
 				min-height: 38px; border: 1px solid var(--line); border-radius: 9px;
 				background: #fffefa; color: #4a4b43; padding: 8px 12px;
 				font-size: 12px; font-weight: 650; cursor: pointer;
@@ -44,8 +44,9 @@
 			}
 			#roll-figure { border-color: var(--accent); background: var(--accent); color: #fffaf3; }
 			#roll-figure:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
-			#controls-toggle:hover { border-color: #c9b9a2; background: #f4eee3; }
-			#roll-figure:active, #controls-toggle:active { transform: translateY(1px); }
+			#controls-toggle:hover, #share-plan:hover { border-color: #c9b9a2; background: #f4eee3; }
+			#roll-figure:active, #controls-toggle:active, #share-plan:active { transform: translateY(1px); }
+			#share-status { margin: 0; color: var(--muted); font-size: 11px; text-align: right; }
 			#controls-panel {
 				width: min(290px, calc(100vw - 32px)); padding: 13px;
 				border: 1px solid var(--line); border-radius: 12px;
@@ -197,6 +198,8 @@
 			<main id="stage">
 				<div id="right-controls">
 					<button id="roll-figure" type="button" aria-label="Roll the selected figure like a die">Roll figure</button>
+					<button id="share-plan" type="button">Share plan</button>
+					<p id="share-status" role="status" aria-live="polite"></p>
 					<button id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-panel">Show 3D tools</button>
 					<section id="controls-panel" aria-label="3D figure controls" hidden>
 						<div class="controls-actions">

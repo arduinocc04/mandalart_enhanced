@@ -113,6 +113,7 @@ function init() {
 	window.addEventListener('resize', onWindowResize);
 
 	document.querySelector('#roll-figure').addEventListener('click', startRoll);
+	document.querySelector('#share-plan').addEventListener('click', sharePlan);
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
 	const controlsToggle = document.querySelector('#controls-toggle');
@@ -160,6 +161,9 @@ function init() {
 }
 
 function loadProject() {
+	const sharedProject = loadSharedProject();
+	if (sharedProject) return sharedProject;
+
 	try {
 		const saved = localStorage.getItem(STORAGE_KEY);
 		if (saved) {
@@ -179,6 +183,58 @@ function loadProject() {
 	return structuredClone(defaultProject);
 }
 
+function loadSharedProject() {
+	const token = new URLSearchParams(window.location.search).get('plan');
+	if (!token) return null;
+
+	try {
+		const base64 = token.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(token.length / 4) * 4, '=');
+		const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+		const value = JSON.parse(new TextDecoder().decode(bytes));
+		if (!value || typeof value.main !== 'string' || !Array.isArray(value.goals)) {
+			throw new Error('The shared plan has an invalid format.');
+		}
+		if (!figures.some((figure) => figure.id === value.figureId)) {
+			throw new Error('The shared plan uses an unsupported figure.');
+		}
+		return {
+			...structuredClone(defaultProject),
+			main: value.main,
+			figureId: value.figureId,
+			goals: normalizeGoals(value.goals, value.figureId)
+		};
+	} catch (error) {
+		console.warn('Could not load the shared plan from the URL.', error);
+		return null;
+	}
+}
+
+async function sharePlan() {
+	const value = JSON.stringify({
+		main: project.main,
+		figureId: project.figureId,
+		goals: project.goals
+	});
+	const bytes = new TextEncoder().encode(value);
+	const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+	const token = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+	const url = new URL(window.location.href);
+	url.searchParams.set('plan', token);
+	const shareStatus = document.querySelector('#share-status');
+
+	try {
+		if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
+		await navigator.clipboard.writeText(url.toString());
+		shareStatus.textContent = 'Share link copied to clipboard.';
+	} catch (error) {
+		console.warn('Could not copy the share link.', error);
+		const copiedLink = window.prompt('Copy this share link:', url.toString());
+		shareStatus.textContent = copiedLink === null
+			? 'Copying the share link was cancelled.'
+			: 'Use the prompt to copy the share link.';
+	}
+}
+
 function saveProject() {
 	project.figureGoals ??= {};
 	project.figureGoals[project.figureId] = project.goals;
@@ -189,10 +245,13 @@ function normalizeGoals(goals, figureId) {
 	const figure = figures.find((option) => option.id === figureId) ?? figures[1];
 	return Array.from({ length: figure.faces }, (_, index) => {
 		const existing = goals?.[index];
+		const actions = Array.isArray(existing?.actions) ? existing.actions : [];
 		return {
-			title: existing?.title ?? `${figure.name} goal ${index + 1}`,
+			title: typeof existing?.title === 'string' ? existing.title : `${figure.name} goal ${index + 1}`,
 			actions: Array.from({ length: figure.columns ** 2 - 1 }, (_, actionIndex) =>
-				existing?.actions?.[actionIndex] ?? `Action ${actionIndex + 1}`)
+				typeof actions[actionIndex] === 'string'
+					? actions[actionIndex]
+					: `Action ${actionIndex + 1}`)
 		};
 	});
 }
