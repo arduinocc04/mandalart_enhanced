@@ -41,7 +41,7 @@ const palettes = [
 
 let project = loadProject();
 let camera, scene, renderer, controls, raycaster, pointer;
-let figureRoot;
+let figureRoot, figureShadow;
 let editing = null;
 let rollAnimation = null;
 let cameraPanTarget = null;
@@ -49,6 +49,7 @@ let cameraBaseDistance = null;
 let cameraZoomActive = false;
 let previousAnimationTime = performance.now();
 let supportPoints = [];
+let figureFaceNormals = [];
 const tileObjects = [];
 let hoveredTile = null;
 const stage = document.querySelector('#stage');
@@ -75,6 +76,19 @@ function init() {
 	ground.rotation.x = -Math.PI / 2;
 	ground.position.y = GROUND_Y;
 	scene.add(ground);
+	figureShadow = new THREE.Mesh(
+		new THREE.PlaneGeometry(1, 1),
+		new THREE.MeshBasicMaterial({
+			map: createShadowTexture(),
+			transparent: true,
+			depthWrite: false,
+			toneMapped: false
+		})
+	);
+	figureShadow.rotation.x = -Math.PI / 2;
+	figureShadow.position.y = GROUND_Y + 0.003;
+	figureShadow.renderOrder = 1;
+	scene.add(figureShadow);
 	camera = new THREE.PerspectiveCamera(38, stage.clientWidth / stage.clientHeight, 0.1, 500);
 	camera.position.set(17, 12, 19);
 
@@ -101,6 +115,14 @@ function init() {
 	document.querySelector('#roll-figure').addEventListener('click', startRoll);
 	document.querySelector('#export-model').addEventListener('click', exportModel);
 	document.querySelector('#export-image').addEventListener('click', exportImage);
+	const controlsToggle = document.querySelector('#controls-toggle');
+	const controlsPanel = document.querySelector('#controls-panel');
+	controlsToggle.addEventListener('click', () => {
+		const isExpanded = controlsToggle.getAttribute('aria-expanded') === 'true';
+		controlsToggle.setAttribute('aria-expanded', String(!isExpanded));
+		controlsToggle.textContent = isExpanded ? 'Show 3D tools' : 'Hide 3D tools';
+		controlsPanel.hidden = isExpanded;
+	});
 	document.querySelector('#cancel-edit').addEventListener('click', closeEditor);
 	document.querySelector('#save-edit').addEventListener('click', saveEditor);
 	figurePicker.addEventListener('change', () => changeFigure(figurePicker.value));
@@ -352,9 +374,42 @@ function renderFigure() {
 	const solid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xddd4c4 }));
 	figureRoot.add(solid);
 	const faces = collectFaces(geometry);
+	figureFaceNormals = faces.map((face) => face.normal.clone());
 	faces.forEach((face, faceIndex) => createFace(face, faceIndex));
 	figureRoot.position.y = getRestHeight(new THREE.Quaternion()) + FACE_SURFACE_OFFSET + GROUND_Y;
+	updateFigureShadow();
 	centerCameraOnFigure();
+}
+
+function createShadowTexture() {
+	const canvas = document.createElement('canvas');
+	canvas.width = 128;
+	canvas.height = 128;
+	const context = canvas.getContext('2d');
+	const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
+	gradient.addColorStop(0, 'rgba(40, 35, 27, 0.38)');
+	gradient.addColorStop(0.55, 'rgba(40, 35, 27, 0.2)');
+	gradient.addColorStop(1, 'rgba(40, 35, 27, 0)');
+	context.fillStyle = gradient;
+	context.fillRect(0, 0, canvas.width, canvas.height);
+
+	const texture = new THREE.CanvasTexture(canvas);
+	texture.colorSpace = THREE.SRGBColorSpace;
+	return texture;
+}
+
+function updateFigureShadow() {
+	if (!figureRoot || !figureShadow) return;
+	const lowestPoint = Math.min(...supportPoints.map((point) =>
+		point.clone().applyQuaternion(figureRoot.quaternion).y));
+	const height = Math.max(0,
+		figureRoot.position.y + lowestPoint - FACE_SURFACE_OFFSET - GROUND_Y);
+	const diameter = 10 + Math.min(height, 30) * 0.45;
+
+	figureShadow.position.x = figureRoot.position.x;
+	figureShadow.position.z = figureRoot.position.z;
+	figureShadow.scale.set(diameter, diameter, 1);
+	figureShadow.material.opacity = 0.9 * Math.exp(-height / 22);
 }
 
 function collectSupportPoints(geometry) {
@@ -373,6 +428,16 @@ function getRestHeight(rotation) {
 		lowestPoint = Math.min(lowestPoint, point.clone().applyQuaternion(rotation).y);
 	});
 	return -lowestPoint;
+}
+
+function getNearestFaceDownOrientation(rotation) {
+	const down = new THREE.Vector3(0, -1, 0);
+	const faceNormal = figureFaceNormals.reduce((nearest, normal) => {
+		const worldNormal = normal.clone().applyQuaternion(rotation);
+		return worldNormal.y < nearest.y ? worldNormal : nearest;
+	}, new THREE.Vector3(0, 1, 0));
+	const correction = new THREE.Quaternion().setFromUnitVectors(faceNormal, down);
+	return correction.multiply(rotation.clone()).normalize();
 }
 
 function collectFaces(geometry) {
@@ -778,6 +843,7 @@ function animate() {
 	previousAnimationTime = now;
 	controls.update();
 	updateRollAnimation(now);
+	updateFigureShadow();
 	updateCameraPan(frameDelta);
 	updateCameraZoom(frameDelta);
 	renderer.render(scene, camera);
@@ -878,6 +944,20 @@ function updateRollAnimation(now) {
 function stepFigurePhysics(deltaTime) {
 	const state = rollAnimation;
 	const root = figureRoot;
+	if (state.settling) {
+		const settle = state.settling;
+		settle.elapsed += deltaTime;
+		const progress = Math.min(settle.elapsed / settle.duration, 1);
+		const easedProgress = progress * progress * (3 - 2 * progress);
+		root.quaternion.copy(settle.from).slerp(settle.to, easedProgress);
+		root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
+		if (progress === 1) {
+			rollAnimation = null;
+			cameraPanTarget = root.position.clone();
+		}
+		return;
+	}
+
 	state.linearVelocity.y -= GRAVITY * deltaTime;
 	root.position.addScaledVector(state.linearVelocity, deltaTime);
 
@@ -905,6 +985,19 @@ function stepFigurePhysics(deltaTime) {
 	if (inContact && state.linearVelocity.length() < 0.5 && state.angularVelocity.length() < 0.7) {
 		state.sleepTime += deltaTime;
 		if (state.sleepTime >= 0.3) {
+			const contactCount = rotatedSupport.filter((point) =>
+				root.position.y + point.y - FACE_SURFACE_OFFSET <= GROUND_Y + 0.02).length;
+			if (project.figureId === 'tetrahedron' && contactCount < 3) {
+				state.settling = {
+					from: root.quaternion.clone(),
+					to: getNearestFaceDownOrientation(root.quaternion),
+					elapsed: 0,
+					duration: 0.24
+				};
+				state.linearVelocity.set(0, 0, 0);
+				state.angularVelocity.set(0, 0, 0);
+				return;
+			}
 			root.position.y = getRestHeight(root.quaternion) + FACE_SURFACE_OFFSET + GROUND_Y;
 			state.linearVelocity.set(0, 0, 0);
 			state.angularVelocity.set(0, 0, 0);
