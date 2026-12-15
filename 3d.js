@@ -70,13 +70,6 @@ animate();
 function init() {
 	scene = new THREE.Scene();
 	scene.background = new THREE.Color(0xf2ede3);
-	const ground = new THREE.Mesh(
-		new THREE.PlaneGeometry(200, 200),
-		new THREE.MeshBasicMaterial({ color: 0xe9e2d5, side: THREE.DoubleSide })
-	);
-	ground.rotation.x = -Math.PI / 2;
-	ground.position.y = GROUND_Y;
-	scene.add(ground);
 	figureShadow = new THREE.Mesh(
 		new THREE.PlaneGeometry(1, 1),
 		new THREE.MeshBasicMaterial({
